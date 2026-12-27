@@ -4,6 +4,14 @@
 # and keeps GOFLAGS from being empty, which would let go env -w's value apply.
 # make install alone keeps the user's flags (ENG-1).
 ifneq ($(filter-out install,$(or $(MAKECMDGOALS),install)),)
+# -i ignores a failed command, and -n and -t run none, so each would let a check
+# pass with a fault. The letters are in the first word of MAKEFLAGS, unless that
+# word is a long option or a variable of the command line.
+MAKELETTERS := $(filter-out --% %=%,$(firstword -$(MAKEFLAGS)))
+ifneq ($(findstring i,$(MAKELETTERS))$(findstring n,$(MAKELETTERS))$(findstring t,$(MAKELETTERS)),)
+$(error make runs no check with -i, -n or -t, from the command line or MAKEFLAGS)
+endif
+
 override GOFLAGS := -mod=readonly $(filter -buildvcs=%,$(GOFLAGS))
 export GOFLAGS
 endif
@@ -80,7 +88,10 @@ test:
 
 # Runs the tests that need an installed program or a paid service (ENG-19). Each
 # program has a results file of its own, so LIVE=<program> replaces no other's.
+# A LIVE in the environment is an error: to ignore it would run every program's
+# tests, and some of those cost money.
 check-live:
+	$(if $(filter environment,$(origin LIVE)),$(error LIVE is set in the environment: write make check-live LIVE=$(LIVE) instead))
 	@mkdir -p $(BUILD)
 	@programs=$$($(ACCEPT) programs "$(LIVE)") || exit 1; status=0; \
 	for entry in $$programs; do \

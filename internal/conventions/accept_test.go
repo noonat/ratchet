@@ -54,7 +54,7 @@ func TestCheckFailsOnAClaimOfNoCriterion(t *testing.T) {
 		"fix/twin_test.go": "package fix_test\n\nimport \"testing\"\n\nfunc TestClaim(t *testing.T) {\n\tt.Parallel()\n}\n",
 	})
 	write(t, dir, "internal/conventions/evidence.txt", "GATE-7/98 open no such criterion\n")
-	requireFailure(t, dir, "fix.TestClaim claims GATE-7/99, which is not in the documents",
+	requireFailure(t, dir, "names", "fix.TestClaim claims GATE-7/99, which is not in the documents",
 		"internal/conventions/evidence.txt:1: GATE-7/98 is not a criterion",
 		"TestClaim is declared in this folder already")
 }
@@ -80,6 +80,26 @@ func TestMakeAcceptRefusesResultsOfSourceThatChangedDuringTheTests(t *testing.T)
 	}
 }
 
+// requireCheck runs make check, and checks that it echoes each command in order
+// and replaces the results of an earlier run.
+func requireCheck(t *testing.T, dir string) {
+	t.Helper()
+	out := requirePass(t, dir, "check")
+	rest, other := out, "GOOS="+otherOS()+" "
+	for _, command := range []string{
+		" fmt --diff", " run ./...", " run --build-tags=live ./...",
+		"go vet ./...", "go vet -tags=live ./...",
+		other + "go build -o /dev/null ./...", other + "go vet ./...", other + "go vet -tags=live ./...",
+		"go run ./internal/conventions/accept names", "go test -race", "make check took ",
+	} {
+		var found bool
+		if _, rest, found = strings.Cut(rest, command); !found {
+			t.Errorf("make check did not print %q, or not in this order:\n%s", command, out)
+			return
+		}
+	}
+}
+
 // The results that make accept reads here are those of a real make check.
 func TestMakeAcceptReadsTheResultsOfMakeCheck(t *testing.T) {
 	testutil.Slow(t)
@@ -91,7 +111,8 @@ func TestMakeAcceptReadsTheResultsOfMakeCheck(t *testing.T) {
 		"fix/fix_test.go":   claiming("ENG-1/2", ""),
 		"skip/skip_test.go": claiming("ENG-3/1", "\tt.Skip(\"the fixture's skip\")\n"),
 	})
-	requirePass(t, dir)
+	// This is the one whole make check of the real commands that passes.
+	requireCheck(t, dir)
 
 	// The files for ONLY are outside the module, where they are not source.
 	outside := t.TempDir()
@@ -116,6 +137,14 @@ func TestMakeAcceptReadsTheResultsOfMakeCheck(t *testing.T) {
 	env := []string{"GOFLAGS=-buildvcs=false", "ONLY=" + filepath.Join(outside, "passed")}
 	if out, err := makeTargetIn(t, dir, env, "accept"); err == nil || !strings.Contains(out, "ENG-3/1: ") {
 		t.Errorf("make accept with ONLY in the environment: %v\n%s", err, out)
+	}
+
+	// A LIVE in the environment stops make check-live before any test runs. It
+	// is not ignored, which would run every program's tests.
+	env = []string{"GOFLAGS=-buildvcs=false", "LIVE=claude"}
+	refused, err := makeTargetIn(t, dir, env, "check-live")
+	if err == nil || !strings.Contains(refused, "write make check-live LIVE=claude") || strings.Contains(refused, "go test") {
+		t.Errorf("make check-live with LIVE in the environment: %v\n%s", err, refused)
 	}
 
 	// make check-live with no live test passes, writes a file for each program

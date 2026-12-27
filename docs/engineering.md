@@ -631,7 +631,10 @@ it is set to wait when another copy of it holds its lock, not to exit. When the
 Go command edits `go.mod` or `go.sum`, the edit is committed with the change
 that caused it. `GOFLAGS` from the environment or from `go env -w` does not
 change what the checks run: the Makefile keeps only `-buildvcs` from it, because
-a value such as `-n` or `-exec=true` passes a check that ran nothing.
+a value such as `-n` or `-exec=true` passes a check that ran nothing. For the
+same reason, make stops with an error when it is run with `-i`, `-n` or `-t`,
+from its command line or `MAKEFLAGS`: the first ignores a failed command, and
+the others run none. `make install` alone takes them.
 
 Tests run in parallel. Each test function calls `t.Parallel()`, or a comment in
 it or above it that starts with `Not parallel:` says why it cannot.
@@ -951,7 +954,10 @@ IDs are string literals, so that a check can read them from the source.
 
 A test that needs an installed program or a paid service has the build tag
 `live`. `make check-live` runs those tests and `make check` does not.
-`LIVE=<program>` limits the target to the tests that need that program. The name
+`LIVE=<program>` on make's command line limits the target to the tests that need
+that program. The target stops with an error when `LIVE` comes from the
+environment, because ignoring it would run every program's tests, and some cost
+money. The name
 of each such test starts with `TestLive` and the program, such as
 `TestLiveClaude`, and no other test has such a name.
 

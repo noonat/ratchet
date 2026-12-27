@@ -1,6 +1,8 @@
 // Package conventions_test holds the tests of the project's conventions
-// (ENG-16). The tests in this file run the real make check on a small module
-// made from this one's Makefile and linter settings.
+// (ENG-16). The tests in this file run this module's Makefile, with its linter
+// settings, on small modules. Each runs the one target that shows its fault,
+// because a whole make check takes several times the CPU, and concurrent linters
+// wait for each other. wiring_test.go proves that make check runs each target.
 package conventions_test
 
 import (
@@ -16,11 +18,36 @@ import (
 
 const root = "../.."
 
-// fixture makes the module, with what make check needs and the given files.
-func fixture(t *testing.T, files map[string]string) string {
+// settings are the files that the targets before names need.
+var settings = []string{"Makefile", ".golangci.yml", "go.mod", "go.sum"}
+
+// bare makes a module with the settings and the given files, for fmt-check,
+// lint, vet and cross.
+func bare(t *testing.T, files map[string]string) string {
 	t.Helper()
 	dir := t.TempDir()
-	sources := []string{"Makefile", ".golangci.yml", "go.mod", "go.sum"}
+	for _, name := range settings {
+		copyFile(t, dir, name)
+	}
+	for name, content := range files {
+		write(t, dir, name, content)
+	}
+	return dir
+}
+
+func copyFile(t *testing.T, dir, name string) {
+	t.Helper()
+	content, err := os.ReadFile(filepath.Join(root, name))
+	if err != nil {
+		t.Fatal(err)
+	}
+	write(t, dir, name, string(content))
+}
+
+// fixture makes a module with what every target needs and the given files.
+func fixture(t *testing.T, files map[string]string) string {
+	t.Helper()
+	var sources []string
 	for _, pattern := range []string{"internal/testutil/*.go", "internal/conventions/report/*.go", "internal/conventions/accept/*.go", "internal/errors/*.go", "docs/*.md"} {
 		matches, err := filepath.Glob(filepath.Join(root, pattern))
 		if err != nil || len(matches) == 0 {
@@ -32,12 +59,9 @@ func fixture(t *testing.T, files map[string]string) string {
 			}
 		}
 	}
+	dir := bare(t, nil)
 	for _, name := range sources {
-		content, err := os.ReadFile(filepath.Join(root, name))
-		if err != nil {
-			t.Fatal(err)
-		}
-		write(t, dir, name, string(content))
+		copyFile(t, dir, name)
 	}
 	write(t, dir, "internal/conventions/evidence.txt", "")
 	for name, content := range files {
@@ -57,18 +81,6 @@ func write(t *testing.T, dir, name, content string) {
 	}
 }
 
-// makeCheck runs make check in the folder and returns its output and error.
-func makeCheck(t *testing.T, dir string) (string, error) {
-	t.Helper()
-	cmd := exec.CommandContext(t.Context(), "make", "check")
-	cmd.Dir = dir
-	// The folder is not a repository, and an empty .git folder above it makes
-	// go build fail while it reads version control status.
-	cmd.Env = testutil.MakeEnv("GOFLAGS=-buildvcs=false")
-	out, err := cmd.CombinedOutput()
-	return string(out), err
-}
-
 // otherOS is the platform that make check builds and vets but cannot test.
 func otherOS() string {
 	if runtime.GOOS == "darwin" {
@@ -77,65 +89,67 @@ func otherOS() string {
 	return "darwin"
 }
 
-// requirePass also checks that the run replaced the results of an earlier one.
-func requirePass(t *testing.T, dir string) string {
+// requirePass runs the target, and checks that it replaced the results of an
+// earlier run.
+func requirePass(t *testing.T, dir, target string) string {
 	t.Helper()
 	const stale = "the results of an earlier run\n"
 	write(t, dir, ".build/check.json", stale)
-	out, err := makeCheck(t, dir)
+	out, err := makeTarget(t, dir, target)
 	if err != nil {
-		t.Fatalf("make check: %v\n%s", err, out)
-	}
-	if !strings.Contains(out, "make check took ") {
-		t.Errorf("make check did not print how long it took:\n%s", out)
+		t.Fatalf("make %s: %v\n%s", target, err, out)
 	}
 	results, err := os.ReadFile(filepath.Join(dir, ".build/check.json"))
 	if err != nil || string(results) == stale || !strings.Contains(string(results), `"Action":"start"`) {
-		t.Errorf("make check did not write its results: %v\n%s", err, results)
-	}
-	// The linter and go vet for the other platform report what these two
-	// report on the fixtures, so only the echoed commands show that they ran.
-	for _, command := range []string{
-		"go vet ./...", "go vet -tags=live ./...",
-		"GOOS=" + otherOS() + " go build -o /dev/null ./...", "GOOS=" + otherOS() + " go vet -tags=live ./...",
-	} {
-		if !strings.Contains(out, "\n"+command+"\n") {
-			t.Errorf("make check did not run %q:\n%s", command, out)
-		}
+		t.Errorf("make %s did not write its results: %v\n%s", target, err, results)
 	}
 	return out
 }
 
-// requireFailure checks that make check fails and prints each of want.
-func requireFailure(t *testing.T, dir string, want ...string) {
+// requireFailure checks that the target fails and prints each of want.
+func requireFailure(t *testing.T, dir, target string, want ...string) {
 	t.Helper()
-	out, err := makeCheck(t, dir)
+	out, err := makeTarget(t, dir, target)
 	if err == nil {
-		t.Fatalf("make check passed:\n%s", out)
+		t.Fatalf("make %s passed:\n%s", target, out)
 	}
-	for _, w := range append(want, "make check took ") {
+	for _, w := range want {
 		if !strings.Contains(out, w) {
-			t.Errorf("make check did not print %q:\n%s", w, out)
+			t.Errorf("make %s did not print %q:\n%s", target, w, out)
 		}
 	}
 }
 
-func TestCheckFailsOnUngroupedParameters(t *testing.T) {
+func TestCheckFailsOnUngroupedParametersAndUnclothedReturns(t *testing.T) {
 	testutil.Slow(t)
 	t.Parallel()
 	testutil.Covers(t, "ENG-14/3")
 
-	const source = `// Package fix is a fixture.
-package fix
+	const params = `package fix
 
 // Add returns the sum.
 func Add(PARAMS) int { return a + b }
 `
-	dir := fixture(t, map[string]string{"fix/fix.go": strings.Replace(source, "PARAMS", "a int, b int", 1)})
-	requireFailure(t, dir, "fix/fix.go", "fmt --diff")
+	const returns = `package fix
 
-	write(t, dir, "fix/fix.go", strings.Replace(source, "PARAMS", "a, b int", 1))
-	requirePass(t, dir)
+// Pair returns two numbers.
+func Pair() (a, b int) {
+	a, b = 1, 2
+	RETURN
+}
+`
+	dir := bare(t, map[string]string{
+		"fix/doc.go":     "// Package fix is a fixture.\npackage fix\n",
+		"fix/params.go":  strings.Replace(params, "PARAMS", "a int, b int", 1),
+		"fix/returns.go": strings.Replace(returns, "RETURN", "return", 1),
+	})
+	requireFailure(t, dir, "fmt-check", "fix/params.go", "fix/returns.go")
+
+	write(t, dir, "fix/params.go", strings.Replace(params, "PARAMS", "a, b int", 1))
+	write(t, dir, "fix/returns.go", strings.Replace(returns, "RETURN", "return a, b", 1))
+	if out, err := makeTarget(t, dir, "fmt-check"); err != nil {
+		t.Errorf("make fmt-check: %v\n%s", err, out)
+	}
 }
 
 func TestCheckFailsOnAFileForTheOtherPlatform(t *testing.T) {
@@ -145,19 +159,21 @@ func TestCheckFailsOnAFileForTheOtherPlatform(t *testing.T) {
 
 	other := otherOS()
 	const broken = "package fix\n\nvar _ int = \"not an int\"\n"
-	// go build reads no test file, so each kind of file is tried alone. The
-	// files with the live tag are in no build of make test.
-	for name, content := range map[string]string{
-		"fix/fix_" + other + ".go":           broken,
-		"fix/fix_" + other + "_test.go":      broken,
-		"fix/fix_live_" + other + "_test.go": "//go:build live\n\n" + broken,
-		"fix/fix_live_test.go":               "//go:build live\n\n" + broken,
+	dir := bare(t, map[string]string{"fix/fix.go": "// Package fix is a fixture.\npackage fix\n"})
+	// go build reads no test file, and each command stops those after it, so
+	// each kind of file is tried alone. The file with the live tag for this
+	// platform is in no build of make test.
+	for _, c := range []struct{ target, name, content string }{
+		{"cross", "fix/fix_" + other + ".go", broken},
+		{"cross", "fix/fix_" + other + "_test.go", broken},
+		{"cross", "fix/fix_live_" + other + "_test.go", "//go:build live\n\n" + broken},
+		{"vet", "fix/fix_live_test.go", "//go:build live\n\n" + broken},
 	} {
-		dir := fixture(t, map[string]string{
-			"fix/fix.go": "// Package fix is a fixture.\npackage fix\n",
-			name:         content,
-		})
-		requireFailure(t, dir, name)
+		write(t, dir, c.name, c.content)
+		requireFailure(t, dir, c.target, c.name)
+		if err := os.Remove(filepath.Join(dir, c.name)); err != nil {
+			t.Fatal(err)
+		}
 	}
 }
 
@@ -188,7 +204,7 @@ func TestMarked(t *testing.T) {
 	time.Sleep(2 * time.Second)
 }
 `})
-	out := requirePass(t, dir)
+	out := requirePass(t, dir, "test")
 	if !strings.Contains(out, "did not call testutil.Slow:\n  github.com/noonat/ratchet/fix.TestUnmarked ") {
 		t.Errorf("make check did not list the unmarked test:\n%s", out)
 	}
@@ -196,32 +212,12 @@ func TestMarked(t *testing.T) {
 		t.Errorf("make check listed the marked test:\n%s", out)
 	}
 
-	short := exec.CommandContext(t.Context(), "go", "test", "-short", "-v", "-run=TestMarked", "./fix")
+	short := exec.CommandContext(t.Context(), "go", "test", "-race", "-short", "-v", "-run=TestMarked", "./fix")
 	short.Dir = dir
 	output, err := short.CombinedOutput()
 	if err != nil || !strings.Contains(string(output), "--- SKIP: TestMarked") {
 		t.Errorf("go test -short did not skip the marked test: %v\n%s", err, output)
 	}
-}
-
-func TestCheckFailsOnAnUnclothedReturn(t *testing.T) {
-	testutil.Slow(t)
-	t.Parallel()
-
-	const source = `// Package fix is a fixture.
-package fix
-
-// Pair returns two numbers.
-func Pair() (a, b int) {
-	a, b = 1, 2
-	RETURN
-}
-`
-	dir := fixture(t, map[string]string{"fix/fix.go": strings.Replace(source, "RETURN", "return", 1)})
-	requireFailure(t, dir, "fix/fix.go", "fmt --diff")
-
-	write(t, dir, "fix/fix.go", strings.Replace(source, "RETURN", "return a, b", 1))
-	requirePass(t, dir)
 }
 
 func TestEachRunExecutesTheTestsIntoItsOwnResultsFile(t *testing.T) {
@@ -267,9 +263,9 @@ func TestNothing(t *testing.T) {
 }
 `,
 	})
-	requirePass(t, dir)
-	if out := requirePass(t, dir); strings.Contains(out, "(cached)") {
-		t.Errorf("make check reused a test result:\n%s", out)
+	requirePass(t, dir, "test")
+	if out := requirePass(t, dir, "test"); strings.Contains(out, "(cached)") {
+		t.Errorf("make test reused a test result:\n%s", out)
 	}
 
 	content, err := os.ReadFile(filepath.Join(dir, "names"))
@@ -295,44 +291,40 @@ import "os"
 func main() { os.Exit(1) }
 `)
 	write(t, dir, "internal/conventions/report/report.go", "package main\n")
-	requireFailure(t, dir, "go test -race")
+	requireFailure(t, dir, "test", "go test -race")
 }
 
 func TestCheckFailsOnALintFinding(t *testing.T) {
 	testutil.Slow(t)
 	t.Parallel()
 
-	dir := fixture(t, map[string]string{"fix/fix.go": `// Package fix is a fixture.
-package fix
+	const source = `package fix
 
 import "os"
 
 // Leave ignores an error, which only the linter reports.
 func Leave() { os.Chdir(".") }
-`})
-	requireFailure(t, dir, "errcheck")
+`
+	dir := bare(t, map[string]string{
+		"fix/doc.go":   "// Package fix is a fixture.\npackage fix\n",
+		"fix/leave.go": source,
+	})
+	requireFailure(t, dir, "lint", "errcheck")
 
 	// Only a build with the live tag has this file.
-	dir = fixture(t, map[string]string{
-		"fix/fix.go": "// Package fix is a fixture.\npackage fix\n",
-		"fix/live.go": `//go:build live
-
-package fix
-
-import "os"
-
-// Leave ignores an error.
-func Leave() { os.Chdir(".") }
-`,
-	})
-	requireFailure(t, dir, "errcheck")
+	if err := os.Remove(filepath.Join(dir, "fix/leave.go")); err != nil {
+		t.Fatal(err)
+	}
+	write(t, dir, "fix/live.go", "//go:build live\n\n"+source)
+	requireFailure(t, dir, "lint", "errcheck", "fix/live.go")
 }
 
-func TestCheckFailsOnAFailingTest(t *testing.T) {
+func TestCheckFailsOnAFailingTestAndADataRace(t *testing.T) {
 	testutil.Slow(t)
 	t.Parallel()
 
-	dir := fixture(t, map[string]string{"fix/fix_test.go": `package fix
+	dir := fixture(t, map[string]string{
+		"broken/broken_test.go": `package broken
 
 import "testing"
 
@@ -340,15 +332,8 @@ func TestBroken(t *testing.T) {
 	t.Parallel()
 	t.Error("the fixture's failure")
 }
-`})
-	requireFailure(t, dir, "the fixture's failure", "--- FAIL: TestBroken")
-}
-
-func TestCheckFailsOnADataRace(t *testing.T) {
-	testutil.Slow(t)
-	t.Parallel()
-
-	dir := fixture(t, map[string]string{"fix/fix_test.go": `package fix
+`,
+		"race/race_test.go": `package race
 
 import "testing"
 
@@ -364,6 +349,7 @@ func TestRace(t *testing.T) {
 	<-done
 	t.Log(n)
 }
-`})
-	requireFailure(t, dir, "DATA RACE")
+`,
+	})
+	requireFailure(t, dir, "test", "the fixture's failure", "--- FAIL: TestBroken", "DATA RACE")
 }
