@@ -369,11 +369,20 @@ counts as a step block.
   run, unless the test installs its own stub. A test checks that the stub is
   what the path finds.
 
-A live test (ENG-19) is the one exception. It passes the user's own `HOME` to
-the one real program it tests, and to nothing else. Measured on 2026-12-26 with
-temporary folders: podman listed no local image, and Claude Code answered "Not
-logged in". A live test copies no credential, and Claude Code writes its session
-files to the user's own folder.
+A live test (ENG-19) is the one exception. The one real program it tests gets
+the user's own `HOME`, and `XDG_CONFIG_HOME`, `XDG_STATE_HOME`, `XDG_DATA_HOME`
+and `CLAUDE_CONFIG_DIR` as the test process inherited them, unset where they
+were unset. The test gives them to no other process, though the program passes
+them on to the processes it starts. The helper that starts the program fails in a
+binary built without the `live` tag, so no test in `make check` can use it to
+start one.
+
+Measured on 2026-12-26 with temporary folders: podman listed no local image, and
+Claude Code answered "Not logged in". Measured on 2026-12-27 with the user's own
+`HOME`: with `XDG_DATA_HOME` at a temporary folder, `podman image ls` listed 0
+images, against 54 without it, and with `CLAUDE_CONFIG_DIR` at a temporary
+folder, `claude auth status` reported `"loggedIn": false`. A live test copies no
+credential, and Claude Code writes its session files to the user's own folder.
 
 A model host in a test is a recorded run log replayed (RUN-13), or a fake host
 that sends scripted replies, never a real host. The fake host can drop the
@@ -415,7 +424,12 @@ the user owns, and its result depends on what is on the machine:
   slot mark.
 - After the suite, Ratchet's own folders under the user's real config, state and
   data folders are unchanged, and so are Claude Code's settings and list of
-  plugins. Other programs write to the rest while the suite runs.
+  plugins. Other programs write to the rest while the suite runs. The check
+  leaves out the state folder's own entry and its `runs/` and `slots/`, because
+  other runs and gates create them and hold their locks there (CON-8, GATE-10).
+  It therefore does not see a test that takes a real lock. The temporary
+  `XDG_STATE_HOME` keeps code that finds the folder through the environment from
+  taking one.
 
 ### ENG-9. Concurrency is tested across real processes
 

@@ -13,6 +13,10 @@ import (
 	"github.com/noonat/ratchet/internal/testutil"
 )
 
+func TestMain(m *testing.M) {
+	testutil.Main(m)
+}
+
 // output runs a command in the module's root folder, which is this package's,
 // and returns its standard output.
 func output(t *testing.T, env []string, name string, args ...string) string {
@@ -49,9 +53,9 @@ func TestVersionOfABuildWithNoFlags(t *testing.T) {
 	}
 }
 
-// A linked worktree and a build with no version control
-// both give "(devel)", which a constant would satisfy. A tagged repository of
-// its own gives a version that only the build information holds.
+// A linked worktree and a build with no version control both give "(devel)",
+// which a constant would satisfy. A tagged repository of its own gives a version
+// that only the build information holds.
 func TestVersionOfATaggedBuild(t *testing.T) {
 	testutil.Slow(t)
 	t.Parallel()
@@ -59,19 +63,12 @@ func TestVersionOfATaggedBuild(t *testing.T) {
 
 	repo := t.TempDir()
 	copySources(t, repo)
-	// The user's git configuration could sign the commit or run hooks.
-	env := testutil.MakeEnv(
-		"GIT_CONFIG_GLOBAL="+os.DevNull,
-		"GIT_CONFIG_NOSYSTEM=1",
-		"GIT_AUTHOR_NAME=test", "GIT_AUTHOR_EMAIL=test@example.invalid",
-		"GIT_COMMITTER_NAME=test", "GIT_COMMITTER_EMAIL=test@example.invalid",
-	)
 	for _, args := range [][]string{{"init", "-q"}, {"add", "-A"}, {"commit", "-q", "-m", "one"}, {"tag", "v1.2.3"}} {
-		output(t, env, "git", append([]string{"-C", repo}, args...)...)
+		output(t, nil, "git", append([]string{"-C", repo}, args...)...)
 	}
 
 	binary := filepath.Join(t.TempDir(), "ratchet")
-	output(t, env, "go", "-C", repo, "build", "-buildvcs=true", "-o", binary, ".")
+	output(t, nil, "go", "-C", repo, "build", "-buildvcs=true", "-o", binary, ".")
 	if got := output(t, nil, binary, "--version"); got != "ratchet v1.2.3\n" {
 		t.Errorf("--version printed %q, want the tag v1.2.3", got)
 	}
@@ -121,6 +118,10 @@ func TestMakeInstallWritesOneBinaryToGOBIN(t *testing.T) {
 	caches := strings.Fields(output(t, nil, "go", "env", "GOCACHE", "GOMODCACHE"))
 	scratch := t.TempDir()
 	gobin := filepath.Join(scratch, "gobin")
+	// On macOS the go command reads its configuration from under this HOME.
+	if err := testutil.TurnTelemetryOff(filepath.Join(scratch, "home"), ""); err != nil {
+		t.Fatal(err)
+	}
 	env := testutil.MakeEnv(
 		"HOME="+filepath.Join(scratch, "home"),
 		"GOPATH="+filepath.Join(scratch, "gopath"),

@@ -20,7 +20,7 @@ const root = "../.."
 func fixture(t *testing.T, files map[string]string) string {
 	t.Helper()
 	dir := t.TempDir()
-	sources := []string{"Makefile", ".golangci.yml", "go.mod"}
+	sources := []string{"Makefile", ".golangci.yml", "go.mod", "go.sum"}
 	for _, pattern := range []string{"internal/testutil/*.go", "internal/conventions/report/*.go"} {
 		matches, err := filepath.Glob(filepath.Join(root, pattern))
 		if err != nil || len(matches) == 0 {
