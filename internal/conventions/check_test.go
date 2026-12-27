@@ -351,5 +351,5 @@ func TestRace(t *testing.T) {
 }
 `,
 	})
-	requireFailure(t, dir, "test", "the fixture's failure", "--- FAIL: TestBroken", "DATA RACE")
+	requireFailure(t, dir, "test", "the fixture's failure", "--- FAIL: TestBroken", "DATA RACE", "--- FAIL: TestRace")
 }

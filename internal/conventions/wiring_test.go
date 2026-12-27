@@ -112,6 +112,9 @@ func TestMakeRefusesFlagsThatWouldPassAFault(t *testing.T) {
 		{"-s", "-j4", "-i", "accept"},
 		{"-n", "install", "check"},
 		{"-n", "check-live", "LIVE=claude"},
+		// make 3 writes the long option before the letter.
+		{"-n", "--no-print-directory", "check"},
+		{"-i", "--warn-undefined-variables", "check"},
 	} {
 		if out, err := run("MAKEFLAGS=", args...); err == nil || !strings.Contains(out, refusal) {
 			t.Errorf("make %v: %v\n%s", args, err, out)
@@ -120,6 +123,36 @@ func TestMakeRefusesFlagsThatWouldPassAFault(t *testing.T) {
 	for _, env := range []string{"MAKEFLAGS=i", "MAKEFLAGS=-n", "MAKEFLAGS=t", "MAKEFLAGS=--ignore-errors", "MAKEFLAGS=ks --no-print-directory -i"} {
 		if out, err := run(env, "check"); err == nil || !strings.Contains(out, refusal) {
 			t.Errorf("make check with %s: %v\n%s", env, err, out)
+		}
+	}
+
+	// MAKEFLAGS as each make lays it out, after the guard's dash. Those of 3.81
+	// are what 3.81 prints for the flags named, and this make cannot produce
+	// them, so the guard's function is called with them.
+	write(t, dir, "layout.mk", "include Makefile\n$(info letters=[$(call flag_letters,$(V),$(F))])\nlayout:;\n")
+	for _, c := range []struct{ version, flags, letters string }{
+		{"3.81", "-n", "n"},
+		{"3.81", "- --no-print-directory -n", "n"},
+		{"3.81", "- --warn-undefined-variables -i", "i"},
+		{"3.81", "- --no-print-directory -tk", "t"},
+		{"3.81", "-ikn", "i n"},
+		{"3.81", "- --no-print-directory", ""},
+		{"3.81", "-sk", ""},
+		// With -e, 3.81 reads the environment's value as it is.
+		{"3.81", "-w -- ONLY=int", ""},
+		{"3.81", "-", ""},
+		{"3.82", "- --no-print-directory -n", "n"},
+		{"4.0", "-kn -Iinclude", "n"},
+		{"4.4.1", "-t -I/tmp", "t"},
+		{"4.4.1", "- -I/tmp/int", ""},
+		{"4.4.1", "- -l2 --no-print-directory", ""},
+		{"4.4.1", "- --no-print-directory", ""},
+		{"4.4.1", "- -- ONLY=int", ""},
+		{"4.4.1", "-s -Onone", ""},
+	} {
+		out, err := run("MAKEFLAGS=", "-f", "layout.mk", "layout", "V="+c.version, "F="+c.flags)
+		if want := "letters=[" + c.letters + "]"; err != nil || !strings.Contains(out, want) {
+			t.Errorf("make %s with %q: want %s: %v\n%s", c.version, c.flags, want, err, out)
 		}
 	}
 

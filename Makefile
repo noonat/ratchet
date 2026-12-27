@@ -1,3 +1,12 @@
+# flag_letters returns the letters i, n and t that the words of -$(MAKEFLAGS)
+# ($2) hold as flags, for the make version $1. Long options and variables are
+# not flag letters. make 3 writes a long option that has no letter before the
+# letters, as in " --no-print-directory -n", and holds only switches while it
+# reads the makefile, so every word is read. make 4 writes the letters first, and
+# a later word can be -I<dir> or -l<n>, so only the first word is read.
+flag_words = $(foreach word,$(filter-out --%,$(if $(filter 3.%,$(1)),$(2),$(firstword $(2)))),$(if $(findstring =,$(word)),,$(word)))
+flag_letters = $(strip $(foreach letter,i n t,$(findstring $(letter),$(call flag_words,$(1),$(2)))))
+
 # GOFLAGS from the environment, or from go env -w, could change what the checks
 # run: -n runs nothing, -exec=true passes every test and -tags=live starts real
 # programs. Only -buildvcs is kept. -mod=readonly is the go command's default,
@@ -5,10 +14,8 @@
 # make install alone keeps the user's flags (ENG-1).
 ifneq ($(filter-out install,$(or $(MAKECMDGOALS),install)),)
 # -i ignores a failed command, and -n and -t run none, so each would let a check
-# pass with a fault. The letters are in the first word of MAKEFLAGS, unless that
-# word is a long option or a variable of the command line.
-MAKELETTERS := $(filter-out --% %=%,$(firstword -$(MAKEFLAGS)))
-ifneq ($(findstring i,$(MAKELETTERS))$(findstring n,$(MAKELETTERS))$(findstring t,$(MAKELETTERS)),)
+# pass with a fault.
+ifneq ($(call flag_letters,$(MAKE_VERSION),-$(MAKEFLAGS)),)
 $(error make runs no check with -i, -n or -t, from the command line or MAKEFLAGS)
 endif
 
