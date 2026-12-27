@@ -1,9 +1,15 @@
 package main
 
 import (
+	"io"
+	"io/fs"
+	"path/filepath"
 	"strings"
 	"syscall"
 	"testing"
+	"testing/iotest"
+
+	"github.com/noonat/ratchet/internal/errors"
 )
 
 func TestReport(t *testing.T) {
@@ -82,7 +88,29 @@ func TestReportFailsWhenItCannotWrite(t *testing.T) {
 	t.Parallel()
 
 	err := report(strings.NewReader("not JSON\n"), fullDisk{})
-	if err != syscall.ENOSPC {
-		t.Errorf("report returned %v, want %v", err, syscall.ENOSPC)
+	const want = "writing the results: no space left on device"
+	if !errors.Is(err, syscall.ENOSPC) || err.Error() != want {
+		t.Errorf("report returned %v, want %q", err, want)
+	}
+}
+
+func TestReportFailsWhenItCannotRead(t *testing.T) {
+	t.Parallel()
+
+	err := report(iotest.ErrReader(syscall.EIO), io.Discard)
+	const want = "reading the test results: input/output error"
+	if !errors.Is(err, syscall.EIO) || err.Error() != want {
+		t.Errorf("report returned %v, want %q", err, want)
+	}
+}
+
+func TestRunFailsWhenTheResultsCannotBeOpened(t *testing.T) {
+	t.Parallel()
+
+	path := filepath.Join(t.TempDir(), "missing")
+	err := run(path, io.Discard)
+	want := "opening the test results: open " + path + ": no such file or directory"
+	if !errors.Is(err, fs.ErrNotExist) || err.Error() != want {
+		t.Errorf("run returned %v, want %q", err, want)
 	}
 }

@@ -26,7 +26,8 @@ func TestWriteScriptRunsTheScriptOnce(t *testing.T) {
 	}
 }
 
-// The test changes its working directory, so it cannot be parallel.
+// Not parallel: it changes the working directory, which Go does not allow a
+// parallel test to do.
 func TestWriteScriptWithARelativePath(t *testing.T) {
 	for _, path := range []string{"true", "folder/script"} {
 		t.Run(path, func(t *testing.T) {

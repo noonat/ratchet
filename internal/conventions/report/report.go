@@ -6,11 +6,13 @@ import (
 	"fmt"
 	"io"
 	"strings"
+
+	"github.com/noonat/ratchet/internal/errors"
 )
 
 const (
 	// slowMark is the line testutil.Slow logs. This package cannot import
-	// testutil, which is in the same layer (ENG-18).
+	// testutil, which only test files import (ENG-18).
 	slowMark    = "testutil.Slow: marked slow"
 	slowSeconds = 1.0
 )
@@ -33,7 +35,8 @@ type printer struct {
 
 func (p *printer) print(s string) {
 	if p.err == nil {
-		_, p.err = io.WriteString(p.w, s)
+		_, err := io.WriteString(p.w, s)
+		p.err = errors.Wrap(err, "writing the results")
 	}
 }
 
@@ -97,7 +100,7 @@ func report(in io.Reader, w io.Writer) error {
 			break
 		}
 		if readErr != nil {
-			return readErr
+			return errors.Wrap(readErr, "reading the test results")
 		}
 	}
 	if len(unmarked) > 0 {

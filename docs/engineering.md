@@ -141,8 +141,14 @@ copy of this code could differ in a step that only matters after a crash.
 
 **Acceptance.**
 - A test fails when an engine package imports the package that writes to the
-  terminal, calls `os.Exit`, or reads the environment or the working
-  directory.
+  terminal, or names `os.Exit`, a standard stream, or a listed function that
+  reads the environment or the working directory. The list is mostly from `os`
+  and `path/filepath`, and a path function counts when it is called with a
+  relative path written as a literal. The test reads syntax, so it does not find
+  a relative path held in a variable, a path function used as a value, a path
+  given to another package's function, or a command whose `Env` is nil, which
+  gets the process's environment. A command's environment is set in the one
+  package that starts processes (ENG-17).
 - For every refusal the command line gives, the engine's API gives the same
   refusal, checked by a test that runs each through both.
 - Canceling a close while its gate runs stops the gate's child processes.
@@ -624,6 +630,9 @@ it is set to wait when another copy of it holds its lock, not to exit. When the
 Go command edits `go.mod` or `go.sum`, the edit is committed with the change
 that caused it.
 
+Tests run in parallel. Each test function calls `t.Parallel()`, or a comment in
+it or above it that starts with `Not parallel:` says why it cannot.
+
 The suite's target is to finish within 2 minutes on a quiet developer machine.
 That number is a judgment, not a measurement. `make check` prints how long it
 took and does not fail on it. A change that pushes the suite past the target
@@ -870,13 +879,38 @@ nothing else. These are the packages:
 | `internal/errors`, `internal/term` | The wrappers for `cockroachdb/errors` and `golang.org/x/term`. `internal/cli` wraps `urfave/cli` |
 | `internal/testutil`, `internal/conventions`, `internal/conventions/report` | Test setup and helpers (ENG-8), the tests of ENG-16, and the program that prints the results of `make check` |
 
-An import goes only from a package to one in a lower layer. From the top, the
-layers are `main`; `internal/cli`; `internal/doc` and `internal/install`;
-`internal/claude` and `internal/local`; `internal/container`; `run`; `engine`;
-`internal/gate` and `internal/format`; `scope`; `status`; `plan`; `api`; and the
-other internal packages. The executors implement an interface that `run`
-defines, so they import `run`, and `internal/cli` passes the chosen one in. A
-new package is added to the table in the change that creates it.
+An import goes only from a package to one in a lower layer, so two packages of
+one layer do not import each other. From the top, the layers are:
+
+1. `main`, `internal/conventions` and `internal/conventions/report`
+2. `internal/cli`
+3. `internal/doc` and `internal/install`
+4. `internal/claude` and `internal/local`
+5. `internal/container`
+6. `run`
+7. `engine`
+8. `internal/gate` and `internal/format`
+9. `scope`
+10. `status`
+11. `plan`
+12. `api`
+13. `internal/git` and `internal/eyeball`
+14. `internal/proc`, `internal/files`, `internal/markdown` and `internal/term`
+15. `internal/errors`, which imports nothing from the module
+
+ENG-6 has every package wrap errors through `internal/errors`, and ENG-17 has
+`internal/git` start its processes through `internal/proc`, so the lowest
+packages take three layers. `internal/eyeball` also runs a program, so it is in
+`internal/git`'s layer. The executors implement an interface that `run` defines,
+so they import `run`, and `internal/cli` passes the chosen one in. A new package
+is added to the table and to a layer in the change that creates it.
+
+Test files follow the layer of their package, with these differences. Only test
+files import `internal/testutil`, from any layer, and it is in no layer itself:
+of the module's packages it imports only those of `internal/git`'s layer and
+below. `internal/conventions` holds only test files. It is in the top layer, so
+a test of a convention can read any package's lists.
+`internal/conventions/report` is a program, and nothing imports it.
 
 `internal/errors` also provides what Ratchet uses from the standard library's
 `errors`, such as `Is` and `As`. No other package imports the standard one, so
@@ -891,8 +925,9 @@ packages does not compile in Go, but an import that goes the wrong way without a
 cycle does.
 
 **Acceptance.**
-- A test fails when a package imports one in a higher layer, and when a package
-  in the module is missing from the table above.
+- A test fails when a package imports one in its own layer or a higher one, when
+  a file that is not a test imports `internal/testutil`, and when a package in
+  the module is missing from the table above.
 - A test fails when a package other than `internal/errors` imports the standard
   library's `errors` or `cockroachdb/errors`.
 

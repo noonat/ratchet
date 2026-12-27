@@ -8,6 +8,8 @@ import (
 	"fmt"
 	"io"
 	"os"
+
+	"github.com/noonat/ratchet/internal/errors"
 )
 
 func main() {
@@ -24,7 +26,7 @@ func main() {
 func run(path string, out io.Writer) error {
 	f, err := os.Open(path)
 	if err != nil {
-		return err
+		return errors.Wrap(err, "opening the test results")
 	}
 	defer func() { _ = f.Close() }()
 	return report(f, out)
