@@ -1,0 +1,19 @@
+name: probe
+on:
+  push:
+    branches: [probe]
+    tags: ['v0.0.0-rc.0']
+  pull_request:
+permissions:
+  contents: read
+jobs:
+  probe:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, macos-latest]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - run: uname -sm && git --version && (go version || true) && (podman --version || true)
