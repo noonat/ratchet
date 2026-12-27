@@ -19,7 +19,7 @@ var (
 	criterion  = regexp.MustCompile(`^[A-Z]+-[0-9]+/[0-9]+$`)
 )
 
-const acceptance = "**Acceptance.**"
+const acceptancePrefix = "**Acceptance.**"
 
 // readCriteria returns every criterion of the documents, in their order. A
 // requirement's Acceptance is either a list, one criterion to an item, or a
@@ -64,7 +64,7 @@ func readCriteria(tree string) ([]string, error) {
 					return nil, errors.New(id + " is defined twice")
 				}
 				accepted[id] = false
-			case strings.HasPrefix(line, acceptance) && id != "":
+			case strings.HasPrefix(line, acceptancePrefix) && id != "":
 				in = true
 				accepted[id] = true
 			case sectionEnd.MatchString(line):

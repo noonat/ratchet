@@ -735,6 +735,13 @@ unit test in the repository, which fails on a violation and names the file and
 line. ENG-3's dependency walk and ENG-13's scan for code that starts git are
 two such tests. A new convention is added with its test.
 
+The constants of an enumeration start with the name of their type, with the
+first letter in the case of the constant's own export, as in `stateNotRun` of
+type `state`, so that a name read alone shows that it is one of a set. An
+enumeration is two or more constants that a package declares with one type that
+it defines, so constants of `string`, `int` or another package's type are not
+one.
+
 A test added for a requirement is shown to fail once, with the code it tests
 broken by hand, before it is committed. A known fault that is not yet fixed is
 written as a test that asserts what the code does now, with a comment naming

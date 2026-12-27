@@ -9,8 +9,9 @@ import (
 	"unicode/utf8"
 )
 
-// notParallel starts the comment that says why a test cannot run in parallel.
-const notParallel = "Not parallel: "
+// notParallelPrefix starts the comment that says why a test cannot run in
+// parallel.
+const notParallelPrefix = "Not parallel: "
 
 // testsNotParallel returns each test function that neither calls Parallel nor
 // says why it cannot, and the number of test functions found.
@@ -95,8 +96,8 @@ func saysWhyNot(file *ast.File, fn *ast.FuncDecl) bool {
 		}
 		for line := range strings.Lines(group.Text()) {
 			// Text drops trailing space, so a comment with no reason does not
-			// have the space that ends notParallel.
-			if strings.HasPrefix(line, notParallel) {
+			// have the space that ends notParallelPrefix.
+			if strings.HasPrefix(line, notParallelPrefix) {
 				return true
 			}
 		}
@@ -109,7 +110,7 @@ func TestEveryTestRunsInParallel(t *testing.T) {
 
 	without, tests := testsNotParallel(t, root)
 	for _, test := range without {
-		t.Errorf("%s calls no t.Parallel(), and no comment starting %q says why", test, notParallel)
+		t.Errorf("%s calls no t.Parallel(), and no comment starting %q says why", test, notParallelPrefix)
 	}
 	// The floor fails a walk or a match that found nothing (ENG-10).
 	if tests < 50 {

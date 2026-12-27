@@ -172,25 +172,25 @@ func TestDependencyFaultsAreFound(t *testing.T) {
 		}
 		return content
 	}
-	const own = modulePath + "/"
+	const ownPrefix = modulePath + "/"
 	tree := t.TempDir()
 	for name, content := range map[string]string{
 		"docs/engineering.md": doc,
-		"ok/a.go":             imports("fmt", "go/ast", "example.com/allowed", "example.com/allowed/sub", own+"ok"),
-		"ok/a_test.go":        imports("example.com/asserts", own+"internal/testutil"),
+		"ok/a.go":             imports("fmt", "go/ast", "example.com/allowed", "example.com/allowed/sub", ownPrefix+"ok"),
+		"ok/a_test.go":        imports("example.com/asserts", ownPrefix+"internal/testutil"),
 		// The fixture's own testutil is test code.
 		"internal/testutil/t.go": imports("C", "example.com/asserts/matchers"),
 		"direct/a.go":            imports("example.com/asserts"),
-		"between/a.go":           imports(own + "helper"),
+		"between/a.go":           imports(ownPrefix + "helper"),
 		"helper/a.go":            imports("example.com/asserts/sub"),
-		"through/a.go":           imports(own + "internal/testutil"),
+		"through/a.go":           imports(ownPrefix + "internal/testutil"),
 		"unlisted/a.go":          imports("example.com/other", "example.com/allowedbutnot"),
 		"row/a.go":               imports("example.com/not-a-row", "example.com/later", "example.com/mentioned", "example.com/rejected"),
 		"cgo/a.go":               imports("C"),
 		"dotless/a.go":           imports("replaced/module"),
 		"live/a_test.go":         "//go:build live\n\n" + imports("example.com/live"),
 		"other/a_plan9.go":       imports("example.com/plan9"),
-		"gone/a.go":              imports(own + "testdata/hidden"),
+		"gone/a.go":              imports(ownPrefix + "testdata/hidden"),
 		"testdata/hidden/a.go":   imports("example.com/skipped"),
 		"_skipped/a.go":          imports("example.com/skipped"),
 		"nested/go.mod":          "module nested\n",
@@ -203,25 +203,25 @@ func TestDependencyFaultsAreFound(t *testing.T) {
 
 	faults, _ := dependencyFaults(t, tree)
 	const (
-		unlisted = " is from a module that ENG-4 does not list"
-		testOnly = " is from a test-only module, and only test code may import it"
+		unlistedSuffix = " is from a module that ENG-4 does not list"
+		testOnlySuffix = " is from a test-only module, and only test code may import it"
 	)
 	want := []string{
 		"cgo/a.go:3: C needs a C compiler, which ENG-1 rules out",
-		"direct/a.go:3: example.com/asserts" + testOnly,
-		"dotless/a.go:3: replaced/module" + unlisted,
-		"gone/a.go:3: " + own + "testdata/hidden has no package on disk that the walk covers",
-		"helper/a.go:3: example.com/asserts/sub" + testOnly,
-		"live/a_test.go:5: example.com/live" + unlisted,
-		"ok/testutil/a.go:3: example.com/asserts" + testOnly,
-		"other/a_plan9.go:3: example.com/plan9" + unlisted,
-		"row/a.go:3: example.com/not-a-row" + unlisted,
-		"row/a.go:4: example.com/later" + unlisted,
-		"row/a.go:5: example.com/mentioned" + unlisted,
-		"row/a.go:6: example.com/rejected" + unlisted,
-		"through/a.go:3: " + own + "internal/testutil is test code, and only test code may import it",
-		"unlisted/a.go:3: example.com/other" + unlisted,
-		"unlisted/a.go:4: example.com/allowedbutnot" + unlisted,
+		"direct/a.go:3: example.com/asserts" + testOnlySuffix,
+		"dotless/a.go:3: replaced/module" + unlistedSuffix,
+		"gone/a.go:3: " + ownPrefix + "testdata/hidden has no package on disk that the walk covers",
+		"helper/a.go:3: example.com/asserts/sub" + testOnlySuffix,
+		"live/a_test.go:5: example.com/live" + unlistedSuffix,
+		"ok/testutil/a.go:3: example.com/asserts" + testOnlySuffix,
+		"other/a_plan9.go:3: example.com/plan9" + unlistedSuffix,
+		"row/a.go:3: example.com/not-a-row" + unlistedSuffix,
+		"row/a.go:4: example.com/later" + unlistedSuffix,
+		"row/a.go:5: example.com/mentioned" + unlistedSuffix,
+		"row/a.go:6: example.com/rejected" + unlistedSuffix,
+		"through/a.go:3: " + ownPrefix + "internal/testutil is test code, and only test code may import it",
+		"unlisted/a.go:3: example.com/other" + unlistedSuffix,
+		"unlisted/a.go:4: example.com/allowedbutnot" + unlistedSuffix,
 	}
 	if !slices.Equal(faults, want) {
 		t.Errorf("faults:\n%s\nwant:\n%s", strings.Join(faults, "\n"), strings.Join(want, "\n"))

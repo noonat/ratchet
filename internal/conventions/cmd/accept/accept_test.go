@@ -65,15 +65,16 @@ func newModule(t *testing.T, files map[string]string) string {
 
 // ran is one test's events in a results file.
 type ran struct {
-	test, action string
-	claims       []string
+	test   string
+	action action
+	claims []string
 	// logs are other lines the test printed.
 	logs []string
 }
 
 // record writes a results file for the module's current source, with the given
 // tests of package p and the package's own action.
-func record(t *testing.T, dir, name, pkgAction string, tests ...ran) {
+func record(t *testing.T, dir, name string, pkgAction action, tests ...ran) {
 	t.Helper()
 	first, err := sourceLine(dir)
 	if err != nil {
@@ -106,7 +107,9 @@ func record(t *testing.T, dir, name, pkgAction string, tests ...ran) {
 	put(t, dir, map[string]string{filepath.Join(buildDir, name): b.String()})
 }
 
-func pass(test string, claims ...string) ran { return ran{test: test, action: "pass", claims: claims} }
+func pass(test string, claims ...string) ran {
+	return ran{test: test, action: "pass", claims: claims}
+}
 
 // onlyFile writes a file for ONLY outside the module, where it does not change
 // the source.
@@ -193,7 +196,7 @@ func TestAccept(t *testing.T) {
 	tests := []struct {
 		name  string
 		tests []ran
-		pkg   string
+		pkg   action
 		// why is what is said of AA-1/1, and empty when it is proven.
 		why string
 	}{
@@ -570,7 +573,7 @@ func TestSourceFaults(t *testing.T) {
 	const twice = "package p\n\nimport (\n\ta \"" + module + "/internal/testutil\"\n\tb \"" + module + "/internal/testutil\"\n)\n\n" +
 		"func TestA(t *testing.T) { a.Covers(t, \"AA-1/98\"); b.Covers(t, \"AA-1/99\") }\n"
 	twin := func(clause string) string { return clause + "\n\nfunc TestTwin(t *testing.T) {}\n" }
-	const liveNamed = " is named as a live test, and its file does not need the live tag"
+	const liveNamedSuffix = " is named as a live test, and its file does not need the live tag"
 	for name, tt := range map[string]struct{ file, content, want string }{
 		"unknown claim":           {"p/a_test.go", testFile("", "TestA", "AA-1/99"), module + "/p.TestA claims AA-1/99, which is not in the documents"},
 		"unknown live claim":      {"p/a_darwin_test.go", testFile("//go:build live\n\n", "TestLiveClaude", "ZZ-1/1"), module + "/p.TestLiveClaude claims ZZ-1/1, which is not in the documents"},
@@ -584,7 +587,7 @@ func TestSourceFaults(t *testing.T) {
 		"two names of the import": {"p/a_test.go", twice, module + "/p.TestA claims AA-1/98, which is not in the documents\n" + module + "/p.TestA claims AA-1/99, which is not in the documents"},
 		"in parentheses":          {"p/a_test.go", covers + "func TestA(t *testing.T) { (testutil.Covers)(t, \"AA-1/1\") }\n", "p/a_test.go:9: " + literal},
 		"twin packages":           {"p/a_test.go", twin("package p") + "func TestOne(t *testing.T) {}\n", "p/p_test.go:9: TestOne " + already + "p/a_test.go:4"},
-		"live name":               {"p/a_test.go", "package p\n\nfunc TestLiveEyeballX(t *testing.T) {}\n", "p/a_test.go:3: TestLiveEyeballX" + liveNamed},
+		"live name":               {"p/a_test.go", "package p\n\nfunc TestLiveEyeballX(t *testing.T) {}\n", "p/a_test.go:3: TestLiveEyeballX" + liveNamedSuffix},
 		"live file":               {"p/a_test.go", "//go:build live\n\npackage p\n\nfunc TestPlain(t *testing.T) {}\n", "p/a_test.go:5: TestPlain is a live test, so its name starts with TestLive and its program"},
 		"unknown evidence":        {evidenceFile, "AA-1/99 open x\n", evidenceFile + ":1: AA-1/99 is not a criterion of the documents"},
 		"no reason":               {evidenceFile, "\nAA-1/1 open\n", evidenceFile + ":2: AA-1/1 needs a date and a result, or open and a reason"},

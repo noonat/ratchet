@@ -24,7 +24,7 @@ func topFrame(t *testing.T, err error) string {
 	return frame
 }
 
-const here = "github.com/noonat/ratchet/internal/errors_test."
+const herePrefix = "github.com/noonat/ratchet/internal/errors_test."
 
 func readMissing(t *testing.T) error {
 	t.Helper()
@@ -59,8 +59,8 @@ func TestEachStackStartsInTheCaller(t *testing.T) {
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
-			if got := topFrame(t, tt.err); got != here+tt.top {
-				t.Errorf("the stack starts at %s, want %s", got, here+tt.top)
+			if got := topFrame(t, tt.err); got != herePrefix+tt.top {
+				t.Errorf("the stack starts at %s, want %s", got, herePrefix+tt.top)
 			}
 			if got := tt.err.Error(); got != tt.message {
 				t.Errorf("message %q, want %q", got, tt.message)

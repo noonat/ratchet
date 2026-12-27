@@ -191,22 +191,22 @@ func TestLayerFaultsAreFound(t *testing.T) {
 	}
 
 	faults, _ := layerFaults(t, tree)
-	const higher = ", which is not in a lower layer"
+	const higherSuffix = ", which is not in a lower layer"
 	want := []string{
 		"ghost is in a layer and not in the table",
 		"internal/conventions/c.go: internal/conventions holds only test files",
-		"internal/errors/e.go:3: internal/errors may not import left" + higher,
+		"internal/errors/e.go:3: internal/errors may not import left" + higherSuffix,
 		"internal/testutil/bad.go:3: internal/testutil may import only the layers of internal/git and below",
 		"left is in the list of layers more than once",
-		"left/self.go:3: left may not import left" + higher,
-		"left/side.go:3: left may not import right" + higher,
-		"left/up_test.go:3: left may not import top" + higher,
+		"left/self.go:3: left may not import left" + higherSuffix,
+		"left/side.go:3: left may not import right" + higherSuffix,
+		"left/up_test.go:3: left may not import top" + higherSuffix,
 		"nowhere/a.go: nowhere is not in the table",
-		"right/live.go:5: right may not import top" + higher,
+		"right/live.go:5: right may not import top" + higherSuffix,
 		"right/test.go:3: only a test file may import internal/testutil",
-		"right/up_plan9.go:3: right may not import top" + higher,
-		"top/conv.go:3: top may not import internal/conventions" + higher,
-		"top/conv.go:4: top may not import internal/conventions/cmd/report" + higher,
+		"right/up_plan9.go:3: right may not import top" + higherSuffix,
+		"top/conv.go:3: top may not import internal/conventions" + higherSuffix,
+		"top/conv.go:4: top may not import internal/conventions/cmd/report" + higherSuffix,
 		"top/conv.go:5: unplaced is in no layer, so nothing may import it",
 		"unplaced is in the table and in no layer",
 	}

@@ -66,14 +66,25 @@ func sourceHash(tree string) (string, error) {
 	return hex.EncodeToString(hash.Sum(nil)), nil
 }
 
-// sourceAction marks the first line of a results file. It has no package, so the
-// report program passes over it.
-const sourceAction = "source"
+// action is the Action of a line of a results file.
+type action string
+
+const (
+	actionPass   action = "pass"
+	actionFail   action = "fail"
+	actionSkip   action = "skip"
+	actionOutput action = "output"
+	// actionSource marks the first line of a results file. It has no package,
+	// so the report program passes over it.
+	actionSource action = "source"
+	// actionUnfinished is the end of a test or package that has none.
+	actionUnfinished action = ""
+)
 
 // event is one line of a results file: the source line, or a line of go test
 // -json.
 type event struct {
-	Action  string
+	Action  action
 	Source  string `json:",omitempty"`
 	Package string `json:",omitempty"`
 	Test    string `json:",omitempty"`
@@ -87,7 +98,7 @@ func sourceLine(tree string) (string, error) {
 	if err != nil {
 		return "", err
 	}
-	encoded, err := json.Marshal(event{Action: sourceAction, Source: hash})
+	encoded, err := json.Marshal(event{Action: actionSource, Source: hash})
 	if err != nil {
 		return "", errors.Wrap(err, "encoding the source line")
 	}
@@ -99,20 +110,20 @@ var claimLine = regexp.MustCompile(`^ +[^ ]+\.go:[0-9]+: testutil\.Covers: ([A-Z
 
 // outcome is how one test ended.
 type outcome struct {
-	// action is pass, fail or skip, and empty for a test that did not finish.
-	action string
+	// action is actionPass, actionFail, actionSkip or actionUnfinished.
+	action action
 	claims []string
 }
 
 // results is one results file.
 type results struct {
 	source   string
-	packages map[string]string
+	packages map[string]action
 	tests    map[string]map[string]*outcome
 }
 
 func readResults(path string) (results, error) {
-	r := results{packages: map[string]string{}, tests: map[string]map[string]*outcome{}}
+	r := results{packages: map[string]action{}, tests: map[string]map[string]*outcome{}}
 	f, err := os.Open(path)
 	if err != nil {
 		return r, errors.Wrap(err, "opening the test results")
@@ -124,7 +135,7 @@ func readResults(path string) (results, error) {
 		var e event
 		// A line that is not an event is output of the build.
 		if json.Unmarshal(text, &e) == nil {
-			if first && e.Action == sourceAction {
+			if first && e.Action == actionSource {
 				r.source = e.Source
 			}
 			r.add(e)
@@ -140,8 +151,8 @@ func readResults(path string) (results, error) {
 
 // complete reports whether the results hold a package, and an end for each.
 func (r results) complete() bool {
-	for _, action := range r.packages {
-		if action == "" {
+	for _, end := range r.packages {
+		if end == actionUnfinished {
 			return false
 		}
 	}
@@ -153,9 +164,9 @@ func (r results) add(e event) {
 		return
 	}
 	if _, ok := r.packages[e.Package]; !ok {
-		r.packages[e.Package] = ""
+		r.packages[e.Package] = actionUnfinished
 	}
-	ended := e.Action == "pass" || e.Action == "fail" || e.Action == "skip"
+	ended := e.Action == actionPass || e.Action == actionFail || e.Action == actionSkip
 	if e.Test == "" {
 		if ended {
 			r.packages[e.Package] = e.Action
@@ -173,7 +184,7 @@ func (r results) add(e event) {
 	if ended {
 		t.action = e.Action
 	}
-	if m := claimLine.FindStringSubmatch(e.Output); e.Action == "output" && m != nil {
+	if m := claimLine.FindStringSubmatch(e.Output); e.Action == actionOutput && m != nil {
 		t.claims = append(t.claims, m[1])
 	}
 }

@@ -24,11 +24,11 @@ echo "${GOOS:+GOOS=$GOOS }go $*" >>"$FAKE_LOG"
 // commands are what make check asks of go, in order, with the name of each
 // results file cut off.
 func commands() []string {
-	const lint = "go run github.com/golangci/golangci-lint/v2/cmd/golangci-lint@v2.15.0 "
+	const lintPrefix = "go run github.com/golangci/golangci-lint/v2/cmd/golangci-lint@v2.15.0 "
 	return []string{
-		lint + "fmt --diff",
-		lint + "run ./...",
-		lint + "run --build-tags=live ./...",
+		lintPrefix + "fmt --diff",
+		lintPrefix + "run ./...",
+		lintPrefix + "run --build-tags=live ./...",
 		"go vet ./...",
 		"go vet -tags=live ./...",
 		"GOOS=darwin go build -o /dev/null ./...",

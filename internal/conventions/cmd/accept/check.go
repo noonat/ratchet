@@ -19,18 +19,18 @@ const buildDir = ".build"
 type state int
 
 const (
-	notRun state = iota
-	unfinished
-	skipped
-	passed
-	failed
+	stateNotRun state = iota
+	stateUnfinished
+	stateSkipped
+	statePassed
+	stateFailed
 )
 
 var stateText = map[state]string{
-	notRun:     "did not run, or did not reach its claim",
-	unfinished: "did not finish",
-	skipped:    "was skipped, or has a subtest that was",
-	failed:     "failed, or its package did",
+	stateNotRun:     "did not run, or did not reach its claim",
+	stateUnfinished: "did not finish",
+	stateSkipped:    "was skipped, or has a subtest that was",
+	stateFailed:     "failed, or its package did",
 }
 
 // claimState is how a claim ended in one results file. It counts as passed only
@@ -40,9 +40,9 @@ func claimState(r results, c claim) state {
 	tests := r.tests[c.pkg]
 	root := tests[c.test]
 	if root == nil {
-		return notRun
+		return stateNotRun
 	}
-	got := notRun
+	got := stateNotRun
 	for name, t := range tests {
 		if name != c.test && !strings.HasPrefix(name, c.test+"/") || !slices.Contains(t.claims, c.criterion) {
 			continue
@@ -50,50 +50,50 @@ func claimState(r results, c claim) state {
 		got = max(got, testState(r, c.pkg, name))
 	}
 	// The test ended before it reached the call.
-	if got == notRun && (root.action == "fail" || root.action == "skip") {
+	if got == stateNotRun && (root.action == actionFail || root.action == actionSkip) {
 		return testState(r, c.pkg, c.test)
 	}
 	return got
 }
 
 func testState(r results, pkg, name string) state {
-	var actions []string
+	var actions []action
 	for other, t := range r.tests[pkg] {
 		above := strings.HasPrefix(name, other+"/")
 		under := strings.HasPrefix(other, name+"/")
-		if other == name || above || under && t.action == "skip" {
+		if other == name || above || under && t.action == actionSkip {
 			actions = append(actions, t.action)
 		}
 	}
 	actions = append(actions, r.packages[pkg])
 	switch {
-	case slices.Contains(actions, "fail"):
-		return failed
-	case slices.Contains(actions, "skip"):
-		return skipped
-	case slices.Contains(actions, ""):
-		return unfinished
+	case slices.Contains(actions, actionFail):
+		return stateFailed
+	case slices.Contains(actions, actionSkip):
+		return stateSkipped
+	case slices.Contains(actions, actionUnfinished):
+		return stateUnfinished
 	}
-	return passed
+	return statePassed
 }
 
 // broken reports whether a package failed without running a test, as one does
 // that does not compile.
 func (r results) broken(pkg string) bool {
-	return r.packages[pkg] == "fail" && len(r.tests[pkg]) == 0
+	return r.packages[pkg] == actionFail && len(r.tests[pkg]) == 0
 }
 
 // failures returns each package and test that failed, in order.
 func (r results) failures() []string {
 	var names []string
-	for pkg, action := range r.packages {
-		if action == "fail" {
+	for pkg, end := range r.packages {
+		if end == actionFail {
 			names = append(names, pkg)
 		}
 	}
 	for pkg, tests := range r.tests {
 		for name, t := range tests {
-			if t.action == "fail" {
+			if t.action == actionFail {
 				names = append(names, pkg+"."+name)
 			}
 		}
@@ -175,21 +175,21 @@ func check(tree string, only *string, w io.Writer) error {
 	var open, unproven []string
 	tested, lines := 0, 0
 	for _, id := range criteria {
-		got := notRun
+		got := stateNotRun
 		var tests []string
 		var states []state
 		for _, c := range p.claims {
 			if c.criterion != id {
 				continue
 			}
-			s := notRun
+			s := stateNotRun
 			for _, r := range all {
 				s = max(s, claimState(r, c))
 			}
 			// No test of a package that did not compile is in the results, so
 			// its claims would read as not run, which a line of evidence covers.
-			if s == notRun && slices.ContainsFunc(all, func(r results) bool { return r.broken(c.pkg) }) {
-				s = failed
+			if s == stateNotRun && slices.ContainsFunc(all, func(r results) bool { return r.broken(c.pkg) }) {
+				s = stateFailed
 			}
 			got = max(got, s)
 			tests = append(tests, c.pkg+"."+c.test)
@@ -197,11 +197,11 @@ func check(tree string, only *string, w io.Writer) error {
 		}
 		evidence, hasLine := p.evidence[id]
 		switch {
-		case got == passed:
+		case got == statePassed:
 			tested++
-		case got != failed && hasLine && evidence.open:
+		case got != stateFailed && hasLine && evidence.open:
 			open = append(open, "open "+id+": "+evidence.text+"\n")
-		case got != failed && hasLine:
+		case got != stateFailed && hasLine:
 			lines++
 		case len(tests) == 0:
 			unproven = append(unproven, id+": no test claims it, and it has no line in "+evidenceFile)

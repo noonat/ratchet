@@ -17,9 +17,20 @@ const (
 	slowSeconds = 1.0
 )
 
+// action is the Action of an event.
+type action string
+
+const (
+	actionPass        action = "pass"
+	actionFail        action = "fail"
+	actionSkip        action = "skip"
+	actionOutput      action = "output"
+	actionBuildOutput action = "build-output"
+)
+
 // event is one line of go test -json. See go doc test2json.
 type event struct {
-	Action  string
+	Action  action
 	Package string
 	Test    string
 	Elapsed float64
@@ -43,7 +54,7 @@ func (p *printer) print(s string) {
 type test struct {
 	name    string
 	output  strings.Builder
-	result  string
+	result  action
 	elapsed float64
 	slow    bool
 }
@@ -116,7 +127,7 @@ func report(in io.Reader, w io.Writer) error {
 // slow tests of a package that has finished.
 func handle(pkgs map[string]*pkg, e event, out *printer) []string {
 	// A compiler error has an import path and no package.
-	if e.Action == "build-output" {
+	if e.Action == actionBuildOutput {
 		out.print(e.Output)
 		return nil
 	}
@@ -131,21 +142,21 @@ func handle(pkgs map[string]*pkg, e event, out *printer) []string {
 	if e.Test != "" {
 		t := p.test(e.Test)
 		switch e.Action {
-		case "output":
+		case actionOutput:
 			t.output.WriteString(e.Output)
 			t.slow = t.slow || strings.Contains(e.Output, slowMark)
-		case "pass", "fail", "skip":
+		case actionPass, actionFail, actionSkip:
 			t.result, t.elapsed = e.Action, e.Elapsed
 		}
 		return nil
 	}
 	switch e.Action {
-	case "output":
+	case actionOutput:
 		if e.Output != "PASS\n" {
 			p.output.WriteString(e.Output)
 		}
 		return nil
-	case "pass", "fail", "skip":
+	case actionPass, actionFail, actionSkip:
 	default:
 		return nil
 	}
@@ -153,7 +164,7 @@ func handle(pkgs map[string]*pkg, e event, out *printer) []string {
 	for _, t := range p.order {
 		// A test with no result was running when the package's process
 		// stopped, as after a panic or a timeout.
-		if t.result != "pass" && t.result != "skip" {
+		if t.result != actionPass && t.result != actionSkip {
 			out.print(t.output.String())
 		}
 		if t.elapsed > slowSeconds && !p.marked(t.name) {

@@ -144,3 +144,27 @@ func tableNames(section string) []string {
 	}
 	return names
 }
+
+// fixtureFiles returns the files under testdata/<name>, by their paths in that
+// folder. The go command reads no testdata folder, so a file there can hold a
+// fault.
+func fixtureFiles(t *testing.T, name string) map[string]string {
+	t.Helper()
+	files := map[string]string{}
+	tree := os.DirFS(filepath.Join("testdata", name))
+	err := fs.WalkDir(tree, ".", func(p string, d fs.DirEntry, err error) error {
+		if err != nil || d.IsDir() {
+			return err
+		}
+		content, err := fs.ReadFile(tree, p)
+		files[p] = string(content)
+		return err
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(files) == 0 {
+		t.Fatalf("testdata/%s holds no file", name)
+	}
+	return files
+}
