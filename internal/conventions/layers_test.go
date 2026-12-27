@@ -12,6 +12,7 @@ import (
 const (
 	conventionsDir = "internal/conventions"
 	reportDir      = "internal/conventions/report"
+	acceptDir      = "internal/conventions/accept"
 	// lowestLayers names the highest layer that testutil may import.
 	lowestLayers = "internal/git"
 )

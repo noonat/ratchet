@@ -21,7 +21,7 @@ func fixture(t *testing.T, files map[string]string) string {
 	t.Helper()
 	dir := t.TempDir()
 	sources := []string{"Makefile", ".golangci.yml", "go.mod", "go.sum"}
-	for _, pattern := range []string{"internal/testutil/*.go", "internal/conventions/report/*.go", "internal/errors/*.go"} {
+	for _, pattern := range []string{"internal/testutil/*.go", "internal/conventions/report/*.go", "internal/conventions/accept/*.go", "internal/errors/*.go", "docs/*.md"} {
 		matches, err := filepath.Glob(filepath.Join(root, pattern))
 		if err != nil || len(matches) == 0 {
 			t.Fatalf("no files match %s: %v", pattern, err)
@@ -39,6 +39,7 @@ func fixture(t *testing.T, files map[string]string) string {
 		}
 		write(t, dir, name, string(content))
 	}
+	write(t, dir, "internal/conventions/evidence.txt", "")
 	for name, content := range files {
 		write(t, dir, name, content)
 	}

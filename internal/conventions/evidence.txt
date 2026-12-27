@@ -1,2 +1,5 @@
-ENG-14/1 2026-12-27, Linux, Go 1.26.8: `make check` in a clean checkout (a scratch repository with one commit of the module's files, not the default branch) exited 0, printed "make check took 10s", and then `git status --porcelain` printed nothing.
-ENG-14/2 2026-12-27, Linux, Go 1.26.8: two `make check` runs started together in one folder of that scratch repository both exited 0, printing "make check took 12s" and "make check took 12s", and then `git status --porcelain` printed nothing.
+ENG-1/1 open the install has not been run with git and the C compiler removed and CGO_ENABLED left unset
+ENG-14/1 2026-12-27, Linux, Go 1.26.8: `make check` in a clean checkout (a scratch repository with one commit of the module's files, not the default branch) exited 0, printed "make check took 20s", and then `git status --porcelain` printed nothing.
+ENG-14/2 2026-12-27, Linux, Go 1.26.8: two `make check` runs started together in one folder of that scratch repository both exited 0, printing "make check took 27s" and "make check took 31s", and then `git status --porcelain` printed nothing.
+ENG-12/2 open it is checked when a commit is merged into the default branch, which only the user does, and none has been merged since the workflow was added
+RUN-5/3 open it needs a local model that can use tools, and none has been tried

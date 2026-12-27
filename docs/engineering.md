@@ -877,12 +877,12 @@ nothing else. These are the packages:
 | `internal/git`, `internal/proc`, `internal/files` | Git (ENG-13), child processes (ENG-17), and locks and atomic writes (CON-1) |
 | `internal/markdown` | Markdown blocks from goldmark, and the YAML in front matter and fenced blocks as checked nodes (ENG-5) |
 | `internal/errors`, `internal/term` | The wrappers for `cockroachdb/errors` and `golang.org/x/term`. `internal/cli` wraps `urfave/cli` |
-| `internal/testutil`, `internal/conventions`, `internal/conventions/report` | Test setup and helpers (ENG-8), the tests of ENG-16, and the program that prints the results of `make check` |
+| `internal/testutil`, `internal/conventions`, `internal/conventions/report`, `internal/conventions/accept` | Test setup and helpers (ENG-8), the tests of ENG-16, the program that prints the results of `make check`, and the program of `make accept` (ENG-19) |
 
 An import goes only from a package to one in a lower layer, so two packages of
 one layer do not import each other. From the top, the layers are:
 
-1. `main`, `internal/conventions` and `internal/conventions/report`
+1. `main`, `internal/conventions`, `internal/conventions/report` and `internal/conventions/accept`
 2. `internal/cli`
 3. `internal/doc` and `internal/install`
 4. `internal/claude` and `internal/local`
@@ -910,7 +910,8 @@ files import `internal/testutil`, from any layer, and it is in no layer itself:
 of the module's packages it imports only those of `internal/git`'s layer and
 below. `internal/conventions` holds only test files. It is in the top layer, so
 a test of a convention can read any package's lists.
-`internal/conventions/report` is a program, and nothing imports it.
+`internal/conventions/report` and `internal/conventions/accept` are programs, and
+nothing imports them.
 
 `internal/errors` also provides what Ratchet uses from the standard library's
 `errors`, such as `Is` and `As`. No other package imports the standard one, so
@@ -947,7 +948,9 @@ IDs are string literals, so that a check can read them from the source.
 
 A test that needs an installed program or a paid service has the build tag
 `live`. `make check-live` runs those tests and `make check` does not.
-`LIVE=<program>` limits the target to the tests that need that program.
+`LIVE=<program>` limits the target to the tests that need that program. The name
+of each such test starts with `TestLive` and the program, such as
+`TestLiveClaude`, and no other test has such a name.
 
 `internal/conventions/evidence.txt` lists the criteria that no test in the suite
 proves. Each line starts with the criterion and is one of two kinds:
@@ -962,9 +965,24 @@ the start of each line, so that a change can be checked against the part it was
 meant to build.
 
 `make accept` reads the test results that `make check` and `make check-live`
-wrote, so a skipped test covers nothing. Each program's live results are kept in
-their own file. Every results file holds a hash of the source files it ran on,
-and `make accept` refuses one whose hash is not the current one.
+wrote, so a skipped test covers nothing. A criterion also fails when a test that
+claims it failed, whatever its line says, or when it has no line and that test
+did not run. A claim counts only if the test or subtest that made the call, the
+tests above it and its package passed, and none of its own subtests was skipped.
+Each program's live results are kept in their own file.
+
+Every results file holds a hash of the source files, taken before its tests ran,
+and `make accept` refuses one whose hash is not the current one, or one that is
+incomplete, with a package that has no end. It fails without complete, current
+results of `make check`. A live file that it refuses is named and left out, so an
+old run of a paid service does not stop a check that needs none of it. The hash
+covers the path and content of every file in the module, and the target of every
+symlink. It leaves out each file and folder whose name starts with a dot, such as
+`.git` and `.build`, other than `.github`, `.gitignore` and `.golangci.yml`.
+
+The results name a test by its package and function, so one folder declares a
+top-level test name once, and `make check` fails on a second. This also refuses
+two files for two platforms that each declare the test for their own.
 
 `make check` fails when a criterion has neither a `testutil.Covers` call nor a
 line in `evidence.txt`, and when either one names a criterion that does not

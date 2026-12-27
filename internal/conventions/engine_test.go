@@ -17,7 +17,7 @@ import (
 // the internal ones the engine is built from.
 var outsideEngine = []string{
 	".", "internal/cli", "internal/doc", "internal/install",
-	testutilDir, conventionsDir, reportDir,
+	testutilDir, conventionsDir, reportDir, acceptDir,
 }
 
 // commandLineImports are what writes to the terminal, or reads the process's

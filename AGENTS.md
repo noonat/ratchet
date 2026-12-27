@@ -5,19 +5,21 @@ step closes only when the commands that prove it pass and the people who must
 approve it have said so. Ratchet is useful on its own. Boss builds on it, and
 Ratchet knows nothing of Boss.
 
-No code exists yet. The requirements are being written first, so that a fresh
-agent can implement Ratchet from this repository alone.
+Ratchet is unfinished. The requirements in `docs/` are written to be enough to
+implement it from, and the code is being built against them. Work is planned in a
+plan folder outside the public repository.
 
 **This file is an index.** It holds pointers, and rules short enough for one
 line.
 
 ## Read this before
 
-| Doing                     | Read                                                |
-| ------------------------- | --------------------------------------------------- |
-| anything                  | this file; then [docs/README.md](docs/README.md)    |
-| picking up work           | [specs/ratchet/TODO.md](../specs/ratchet/TODO.md)   |
-| noting an idea, not doing | [specs/ratchet/TODO.md](../specs/ratchet/TODO.md)   |
+| Doing                   | Read                                                              |
+| ----------------------- | ----------------------------------------------------------------- |
+| anything                | this file; then [docs/README.md](docs/README.md)                  |
+| writing or moving code  | [docs/engineering.md](docs/engineering.md); ENG-18 has the layout |
+| finishing a change      | run `make check`                                                  |
+| checking what is proven | run `make accept`; ENG-19 says how a test claims a criterion      |
 
 ## Voice
 
@@ -35,5 +37,5 @@ uses "task" for the unit an agent works.
 - Write every requirement in new words. Quote no earlier tool's code, identifiers or text.
 - Cite the measurement, not the file path: paths outside this repository break.
 - A rejected alternative is the only form a past failure takes in these documents.
-- Read only this repository, its plan folder `../specs/ratchet/`, Boss, Eyeball and public sources. An uncommitted `.claude/settings.local.json` denies the rest on this machine.
+- Read only this repository, its plan folder, Boss, Eyeball and public sources. An uncommitted `.claude/settings.local.json` denies the rest on this machine.
 - Open questions live in one file, `docs/open-questions.md`, and nowhere else.
