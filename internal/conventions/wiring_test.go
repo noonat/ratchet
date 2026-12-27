@@ -34,10 +34,10 @@ func commands() []string {
 		"GOOS=darwin go build -o /dev/null ./...",
 		"GOOS=darwin go vet ./...",
 		"GOOS=darwin go vet -tags=live ./...",
-		"go run ./internal/conventions/accept names",
-		"go run ./internal/conventions/accept hash",
+		"go run ./internal/conventions/cmd/accept names",
+		"go run ./internal/conventions/cmd/accept hash",
 		"go test -race -count=1 -short=false -run= -skip= -list= -tags= -json ./...",
-		"go run ./internal/conventions/report .build/check",
+		"go run ./internal/conventions/cmd/report .build/check",
 	}
 }
 

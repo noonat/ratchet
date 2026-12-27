@@ -11,8 +11,8 @@ import (
 
 const (
 	conventionsDir = "internal/conventions"
-	reportDir      = "internal/conventions/report"
-	acceptDir      = "internal/conventions/accept"
+	reportDir      = "internal/conventions/cmd/report"
+	acceptDir      = "internal/conventions/cmd/accept"
 	// lowestLayers names the highest layer that testutil may import.
 	lowestLayers = "internal/git"
 )
@@ -152,8 +152,8 @@ func TestLayerFaultsAreFound(t *testing.T) {
 
 	const doc = "# Engineering\n\n### ENG-18. Layers\n\n| Package | Holds |\n| --- | --- |\n" +
 		"| `top` | `not/a/package` |\n| `left`, `right` | x |\n| `internal/git` | x |\n| `internal/errors` | x |\n" +
-		"| `internal/testutil`, `internal/conventions`, `internal/conventions/report` | x |\n| `unplaced` | x |\n\n" +
-		"From the top, the layers are:\n\n1. `main`, `internal/conventions` and\n   `internal/conventions/report`\n" +
+		"| `internal/testutil`, `internal/conventions`, `internal/conventions/cmd/report` | x |\n| `unplaced` | x |\n\n" +
+		"From the top, the layers are:\n\n1. `main`, `internal/conventions` and\n   `internal/conventions/cmd/report`\n" +
 		"2. `top`\n3. `left` and `right`\n4. `internal/git`\n5. `internal/errors`\n6. `ghost` and `left`\n\n" +
 		"7. `not/a/layer`, after the list.\n"
 	imports := func(dirs ...string) string {
@@ -165,27 +165,27 @@ func TestLayerFaultsAreFound(t *testing.T) {
 	}
 	tree := t.TempDir()
 	for name, content := range map[string]string{
-		"docs/engineering.md":              doc,
-		"main.go":                          imports("top"),
-		"main_test.go":                     imports("internal/testutil", "internal/errors"),
-		"top/a.go":                         imports("left", "internal/errors") + "import _ \"fmt\"\n",
-		"left/a_test.go":                   imports("left", "internal/testutil"),
-		"left/up_test.go":                  imports("top"),
-		"left/side.go":                     imports("right"),
-		"left/self.go":                     imports("left"),
-		"right/up_plan9.go":                imports("top"),
-		"right/live.go":                    "//go:build live\n\n" + imports("top"),
-		"right/test.go":                    imports("internal/testutil"),
-		"internal/errors/e.go":             imports("left"),
-		"internal/errors/e_test.go":        imports("internal/errors", "internal/testutil"),
-		"internal/testutil/ok.go":          imports("internal/errors", "internal/git"),
-		"internal/testutil/bad.go":         imports("left"),
-		"internal/conventions/c_test.go":   imports("top", "internal/testutil"),
-		"internal/conventions/c.go":        "package c\n",
-		"internal/conventions/report/r.go": imports("internal/errors", "left"),
-		"top/conv.go":                      imports("internal/conventions", "internal/conventions/report", "unplaced"),
-		"nowhere/a.go":                     "package p\n",
-		"testdata/a.go":                    imports("top"),
+		"docs/engineering.md":                  doc,
+		"main.go":                              imports("top"),
+		"main_test.go":                         imports("internal/testutil", "internal/errors"),
+		"top/a.go":                             imports("left", "internal/errors") + "import _ \"fmt\"\n",
+		"left/a_test.go":                       imports("left", "internal/testutil"),
+		"left/up_test.go":                      imports("top"),
+		"left/side.go":                         imports("right"),
+		"left/self.go":                         imports("left"),
+		"right/up_plan9.go":                    imports("top"),
+		"right/live.go":                        "//go:build live\n\n" + imports("top"),
+		"right/test.go":                        imports("internal/testutil"),
+		"internal/errors/e.go":                 imports("left"),
+		"internal/errors/e_test.go":            imports("internal/errors", "internal/testutil"),
+		"internal/testutil/ok.go":              imports("internal/errors", "internal/git"),
+		"internal/testutil/bad.go":             imports("left"),
+		"internal/conventions/c_test.go":       imports("top", "internal/testutil"),
+		"internal/conventions/c.go":            "package c\n",
+		"internal/conventions/cmd/report/r.go": imports("internal/errors", "left"),
+		"top/conv.go":                          imports("internal/conventions", "internal/conventions/cmd/report", "unplaced"),
+		"nowhere/a.go":                         "package p\n",
+		"testdata/a.go":                        imports("top"),
 	} {
 		write(t, tree, name, content)
 	}
@@ -206,7 +206,7 @@ func TestLayerFaultsAreFound(t *testing.T) {
 		"right/test.go:3: only a test file may import internal/testutil",
 		"right/up_plan9.go:3: right may not import top" + higher,
 		"top/conv.go:3: top may not import internal/conventions" + higher,
-		"top/conv.go:4: top may not import internal/conventions/report" + higher,
+		"top/conv.go:4: top may not import internal/conventions/cmd/report" + higher,
 		"top/conv.go:5: unplaced is in no layer, so nothing may import it",
 		"unplaced is in the table and in no layer",
 	}

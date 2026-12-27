@@ -48,7 +48,7 @@ func copyFile(t *testing.T, dir, name string) {
 func fixture(t *testing.T, files map[string]string) string {
 	t.Helper()
 	var sources []string
-	for _, pattern := range []string{"internal/testutil/*.go", "internal/conventions/report/*.go", "internal/conventions/accept/*.go", "internal/errors/*.go", "docs/*.md"} {
+	for _, pattern := range []string{"internal/testutil/*.go", "internal/conventions/cmd/report/*.go", "internal/conventions/cmd/accept/*.go", "internal/errors/*.go", "docs/*.md"} {
 		matches, err := filepath.Glob(filepath.Join(root, pattern))
 		if err != nil || len(matches) == 0 {
 			t.Fatalf("no files match %s: %v", pattern, err)
@@ -283,14 +283,14 @@ func TestCheckFailsWhenTheReportFails(t *testing.T) {
 	t.Parallel()
 
 	dir := fixture(t, nil)
-	write(t, dir, "internal/conventions/report/main.go", `// Command report fails.
+	write(t, dir, "internal/conventions/cmd/report/main.go", `// Command report fails.
 package main
 
 import "os"
 
 func main() { os.Exit(1) }
 `)
-	write(t, dir, "internal/conventions/report/report.go", "package main\n")
+	write(t, dir, "internal/conventions/cmd/report/report.go", "package main\n")
 	requireFailure(t, dir, "test", "go test -race")
 }
 

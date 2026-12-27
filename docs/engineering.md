@@ -883,12 +883,13 @@ nothing else. These are the packages:
 | `internal/git`, `internal/proc`, `internal/files` | Git (ENG-13), child processes (ENG-17), and locks and atomic writes (CON-1) |
 | `internal/markdown` | Markdown blocks from goldmark, and the YAML in front matter and fenced blocks as checked nodes (ENG-5) |
 | `internal/errors`, `internal/term` | The wrappers for `cockroachdb/errors` and `golang.org/x/term`. `internal/cli` wraps `urfave/cli` |
-| `internal/testutil`, `internal/conventions`, `internal/conventions/report`, `internal/conventions/accept` | Test setup and helpers (ENG-8), the tests of ENG-16, the program that prints the results of `make check`, and the program of `make accept` (ENG-19) |
+| `internal/testutil`, `internal/conventions`, `internal/conventions/cmd/report`, `internal/conventions/cmd/accept` | Test setup and helpers (ENG-8), the tests of ENG-16, the program that prints the results of `make check`, and the program of `make accept` (ENG-19) |
 
 An import goes only from a package to one in a lower layer, so two packages of
 one layer do not import each other. From the top, the layers are:
 
-1. `main`, `internal/conventions`, `internal/conventions/report` and `internal/conventions/accept`
+1. `main`, `internal/conventions`, `internal/conventions/cmd/report` and
+   `internal/conventions/cmd/accept`
 2. `internal/cli`
 3. `internal/doc` and `internal/install`
 4. `internal/claude` and `internal/local`
@@ -916,8 +917,8 @@ files import `internal/testutil`, from any layer, and it is in no layer itself:
 of the module's packages it imports only those of `internal/git`'s layer and
 below. `internal/conventions` holds only test files. It is in the top layer, so
 a test of a convention can read any package's lists.
-`internal/conventions/report` and `internal/conventions/accept` are programs, and
-nothing imports them.
+`internal/conventions/cmd/report` and `internal/conventions/cmd/accept` are
+programs, and nothing imports them.
 
 `internal/errors` also provides what Ratchet uses from the standard library's
 `errors`, such as `Is` and `As`. No other package imports the standard one, so

@@ -140,7 +140,7 @@ func TestCriteriaOfEachShape(t *testing.T) {
 func TestTheDocumentsHaveCriteria(t *testing.T) {
 	t.Parallel()
 
-	criteria, err := readCriteria("../../..")
+	criteria, err := readCriteria("../../../..")
 	if err != nil {
 		t.Fatal(err)
 	}

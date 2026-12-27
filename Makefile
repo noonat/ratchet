@@ -33,7 +33,7 @@ BUILD := .build
 
 .PHONY: install check check-live accept checks fmt-check lint vet cross names test
 
-ACCEPT := go run ./internal/conventions/accept
+ACCEPT := go run ./internal/conventions/cmd/accept
 
 install:
 	go install .
@@ -89,7 +89,7 @@ test:
 	$(ACCEPT) hash > $$results || exit 1; \
 	echo "go test -race -count=1 -short=false -run= -skip= -list= -tags= -json ./..."; \
 	go test -race -count=1 -short=false -run= -skip= -list= -tags= -json ./... >> $$results; status=$$?; \
-	go run ./internal/conventions/report $$results || status=1; \
+	go run ./internal/conventions/cmd/report $$results || status=1; \
 	mv $$results $(BUILD)/check.json || status=1; \
 	exit $$status
 
@@ -107,7 +107,7 @@ check-live:
 		$(ACCEPT) hash > $$results || exit 1; \
 		echo "go test -tags=live -race -count=1 -short=false -skip= -list= -json -run '$$pattern' ./..."; \
 		go test -tags=live -race -count=1 -short=false -skip= -list= -json -run "$$pattern" ./... >> $$results || status=1; \
-		go run ./internal/conventions/report $$results || status=1; \
+		go run ./internal/conventions/cmd/report $$results || status=1; \
 		mv $$results $(BUILD)/live-$$program.json || status=1; \
 	done; \
 	exit $$status

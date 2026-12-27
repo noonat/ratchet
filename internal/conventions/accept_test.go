@@ -90,7 +90,7 @@ func requireCheck(t *testing.T, dir string) {
 		" fmt --diff", " run ./...", " run --build-tags=live ./...",
 		"go vet ./...", "go vet -tags=live ./...",
 		other + "go build -o /dev/null ./...", other + "go vet ./...", other + "go vet -tags=live ./...",
-		"go run ./internal/conventions/accept names", "go test -race", "make check took ",
+		"go run ./internal/conventions/cmd/accept names", "go test -race", "make check took ",
 	} {
 		var found bool
 		if _, rest, found = strings.Cut(rest, command); !found {
