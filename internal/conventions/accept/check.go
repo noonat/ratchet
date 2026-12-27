@@ -77,6 +77,31 @@ func testState(r results, pkg, name string) state {
 	return passed
 }
 
+// broken reports whether a package failed without running a test, as one does
+// that does not compile.
+func (r results) broken(pkg string) bool {
+	return r.packages[pkg] == "fail" && len(r.tests[pkg]) == 0
+}
+
+// failures returns each package and test that failed, in order.
+func (r results) failures() []string {
+	var names []string
+	for pkg, action := range r.packages {
+		if action == "fail" {
+			names = append(names, pkg)
+		}
+	}
+	for pkg, tests := range r.tests {
+		for name, t := range tests {
+			if t.action == "fail" {
+				names = append(names, pkg+"."+name)
+			}
+		}
+	}
+	slices.Sort(names)
+	return names
+}
+
 // currentResults reads the results of the current source. make check's results
 // are required. A live file of other source is left out with a notice, so that
 // an old run of a paid service does not stop every later check.
@@ -128,9 +153,9 @@ func currentResults(tree string, w io.Writer) ([]results, error) {
 }
 
 // check is make accept: it fails and names each criterion that has no passing
-// test and no evidence line, and each whose claiming test failed. An open line
-// is printed and does not fail it. With only, it checks the criteria of that
-// file.
+// test and no evidence line, and each whose claiming test failed. It also fails
+// when make check's results hold any failure. An open line is printed and does
+// not fail it. With only, it checks the criteria of that file.
 func check(tree string, only *string, w io.Writer) error {
 	p, err := readProject(tree)
 	if err != nil {
@@ -160,6 +185,11 @@ func check(tree string, only *string, w io.Writer) error {
 			s := notRun
 			for _, r := range all {
 				s = max(s, claimState(r, c))
+			}
+			// No test of a package that did not compile is in the results, so
+			// its claims would read as not run, which a line of evidence covers.
+			if s == notRun && slices.ContainsFunc(all, func(r results) bool { return r.broken(c.pkg) }) {
+				s = failed
 			}
 			got = max(got, s)
 			tests = append(tests, c.pkg+"."+c.test)
@@ -197,6 +227,13 @@ func check(tree string, only *string, w io.Writer) error {
 			return err
 		}
 	}
+	// The first results are make check's.
+	failures := all[0].failures()
+	for _, name := range failures {
+		if err := write(w, "failed in make check: "+name+"\n"); err != nil {
+			return err
+		}
+	}
 	summary := fmt.Sprintf("%d criteria: %d by a passing test, %d by a line of evidence, %d open, %d not proven\n",
 		len(criteria), tested, lines, len(open), len(unproven))
 	if err := write(w, summary); err != nil {
@@ -204,6 +241,9 @@ func check(tree string, only *string, w io.Writer) error {
 	}
 	if len(unproven) > 0 {
 		return errors.New(fmt.Sprintf("%d of %d criteria are not proven", len(unproven), len(criteria)))
+	}
+	if len(failures) > 0 {
+		return errors.New("make check's results hold a failed test or package: run make check")
 	}
 	return nil
 }

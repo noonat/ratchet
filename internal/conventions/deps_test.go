@@ -110,22 +110,57 @@ func TestOnlyAllowedModulesAreImported(t *testing.T) {
 	if len(packages) < 7 || len(allowed) < 5 || len(testOnly) < 1 {
 		t.Errorf("walked %v, allowed %v, test-only %v", packages, allowed, testOnly)
 	}
-	// go list finds packages its own way, so it shows what the walk missed.
+	for _, listed := range notWalked(t, root, packages) {
+		t.Errorf("go list found %s, which the walk did not", listed)
+	}
+}
+
+// notWalked returns the packages of the tree's module that are not among the
+// walked folders. go list finds packages its own way, so it shows what a walk
+// missed.
+func notWalked(t *testing.T, tree string, packages []string) []string {
+	t.Helper()
 	cmd := exec.CommandContext(t.Context(), "go", "list", "-tags=live", "./...")
-	cmd.Dir = root
+	cmd.Dir = tree
 	out, err := cmd.Output()
 	if err != nil {
 		t.Fatal(err)
 	}
+	var missed []string
 	for _, listed := range strings.Fields(string(out)) {
 		if dir, ok := moduleDir(listed); !ok || !slices.Contains(packages, dir) {
-			t.Errorf("go list found %s, which the walk did not", listed)
+			missed = append(missed, listed)
 		}
+	}
+	return missed
+}
+
+func TestAWalkThatMissesAPackageIsFound(t *testing.T) {
+	t.Parallel()
+	testutil.Covers(t, "ENG-3/3")
+
+	tree := t.TempDir()
+	for name, content := range map[string]string{
+		"go.mod":   "module " + modulePath + "\n\ngo 1.26\n",
+		"a/a.go":   "package a\n",
+		"b/b.go":   "package b\n",
+		"c/c.go":   "//go:build live\n\npackage c\n",
+		"b/b2.txt": "",
+	} {
+		write(t, tree, name, content)
+	}
+
+	want := []string{modulePath + "/b", modulePath + "/c"}
+	if missed := notWalked(t, tree, []string{"a"}); !slices.Equal(missed, want) {
+		t.Errorf("not walked = %v, want %v", missed, want)
 	}
 }
 
 func TestDependencyFaultsAreFound(t *testing.T) {
 	t.Parallel()
+	testutil.Covers(t, "ENG-3/1")
+	testutil.Covers(t, "ENG-3/2")
+	testutil.Covers(t, "ENG-4/1")
 
 	const doc = "# Engineering\n\n### ENG-4. Modules\n\n| Module | Use |\n| --- | --- |\n" +
 		"| `example.com/allowed` | `example.com/not-a-row` |\n\nTest-only: `example.com/asserts`, for tests\n(ENG-11).\n\n" +

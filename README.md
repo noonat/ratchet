@@ -18,12 +18,11 @@ has been chosen.
 
 ## Development
 
-Ratchet is written in Go 1.26, for Linux and macOS. The tests have not run on
-macOS yet.
+Ratchet is written in Go 1.26, for Linux and macOS.
 
 | Command           | What it does                                                                                                  |
 | ----------------- | ------------------------------------------------------------------------------------------------------------- |
-| `make check`      | Checks formatting, lints, vets and builds for both platforms, and runs the tests                              |
+| `make check`      | Checks formatting, lints for this platform, builds and vets for both, and runs the tests                      |
 | `make accept`     | Fails until each acceptance criterion has a passing test or a line in `evidence.txt`, and lists the open ones |
 | `make check-live` | Runs the tests that need an installed program or a paid service                                               |
 | `make install`    | Installs `ratchet` with `go install`                                                                          |

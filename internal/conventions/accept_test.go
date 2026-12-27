@@ -31,9 +31,15 @@ func TestClaim(t *testing.T) {
 // makeTarget runs make with the arguments in the fixture.
 func makeTarget(t *testing.T, dir string, args ...string) (string, error) {
 	t.Helper()
+	return makeTargetIn(t, dir, []string{"GOFLAGS=-buildvcs=false"}, args...)
+}
+
+// makeTargetIn also sets variables of the environment.
+func makeTargetIn(t *testing.T, dir string, env []string, args ...string) (string, error) {
+	t.Helper()
 	cmd := exec.CommandContext(t.Context(), "make", args...)
 	cmd.Dir = dir
-	cmd.Env = testutil.MakeEnv("GOFLAGS=-buildvcs=false")
+	cmd.Env = testutil.MakeEnv(env...)
 	out, err := cmd.CombinedOutput()
 	return string(out), err
 }
@@ -104,6 +110,12 @@ func TestMakeAcceptReadsTheResultsOfMakeCheck(t *testing.T) {
 	}
 	if out, err := makeTarget(t, dir, "accept", "ONLY="); err == nil || !strings.Contains(out, "reading the file of ONLY") {
 		t.Errorf("make accept ONLY= passed: %v\n%s", err, out)
+	}
+
+	// An ONLY of the environment does not narrow the check.
+	env := []string{"GOFLAGS=-buildvcs=false", "ONLY=" + filepath.Join(outside, "passed")}
+	if out, err := makeTargetIn(t, dir, env, "accept"); err == nil || !strings.Contains(out, "ENG-3/1: ") {
+		t.Errorf("make accept with ONLY in the environment: %v\n%s", err, out)
 	}
 
 	// make check-live with no live test passes, writes a file for each program

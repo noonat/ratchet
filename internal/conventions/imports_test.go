@@ -87,6 +87,7 @@ func TestOnlyTheErrorsPackageImportsErrors(t *testing.T) {
 
 func TestForbiddenErrorImportsAreFound(t *testing.T) {
 	t.Parallel()
+	testutil.Covers(t, "ENG-18/2")
 
 	tree := t.TempDir()
 	for name, content := range map[string]string{

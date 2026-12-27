@@ -16,8 +16,9 @@ jobs:
       matrix:
         os: [ubuntu-latest, macos-latest]
     runs-on: ${{ matrix.os }}
-    # Every hosted run starts with empty caches and compiles the linter first.
-    # 30 minutes is a judgment: a run has not been timed on a hosted runner.
+    # Every hosted run starts with empty caches and compiles the linter first. On
+    # 2026-12-27 make check took 180 s on ubuntu-latest and 219 s on
+    # macos-latest. 30 minutes is still a judgment.
     timeout-minutes: 30
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1

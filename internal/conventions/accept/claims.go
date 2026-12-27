@@ -161,7 +161,11 @@ func readTests(tree string) (claims []claim, faults []string, err error) {
 			}
 			return nil
 		}
-		if skipped || !strings.HasSuffix(p, "_test.go") {
+		// Only tests claim criteria, but the other files of testutil can call
+		// Covers by its bare name, so they are read for such a call.
+		isTestFile := strings.HasSuffix(p, "_test.go")
+		inTestutil := path.Dir(filepath.ToSlash(p)) == path.Join(filepath.ToSlash(tree), "internal/testutil")
+		if skipped || !strings.HasSuffix(p, ".go") || !isTestFile && !inTestutil {
 			return nil
 		}
 		name, err := filepath.Rel(tree, p)
@@ -172,13 +176,19 @@ func readTests(tree string) (claims []claim, faults []string, err error) {
 		set := token.NewFileSet()
 		file, err := parser.ParseFile(set, p, nil, 0)
 		if err != nil {
-			return errors.Wrap(err, "parsing a test file")
+			return errors.Wrap(err, "parsing a Go file")
+		}
+		at := func(n ast.Node) string { return name + ":" + strconv.Itoa(set.Position(n.Pos()).Line) + ": " }
+		if inTestutil && file.Name.Name == "testutil" {
+			faults = append(faults, bareCovers(file, at)...)
+		}
+		if !isTestFile {
+			return nil
 		}
 		live, err := isLive(p)
 		if err != nil {
 			return err
 		}
-		at := func(n ast.Node) string { return name + ":" + strconv.Itoa(set.Position(n.Pos()).Line) + ": " }
 		faults = append(faults, liveNameFaults(file, live, at)...)
 		for _, decl := range file.Decls {
 			if fn, ok := decl.(*ast.FuncDecl); ok && isTest(fn) {
@@ -190,8 +200,7 @@ func readTests(tree string) (claims []claim, faults []string, err error) {
 				declared[key] = strings.TrimSuffix(at(fn), ": ")
 			}
 		}
-		inTestutil := path.Dir(name) == "internal/testutil" && file.Name.Name == "testutil"
-		found, bad := fileClaims(file, module, inTestutil, at)
+		found, bad := fileClaims(file, module, at)
 		for _, c := range found {
 			c.pkg = path.Join(module, path.Dir(name))
 			claims = append(claims, c)
@@ -263,9 +272,9 @@ func liveNameFaults(file *ast.File, live bool, at func(ast.Node) string) []strin
 // fileClaims returns the Covers calls in the file's test functions. A claim is
 // read when it is written testutil.Covers, under any name of the import, with a
 // string literal. Every other use of Covers is a fault, so that none passes
-// unread: a dot import, a use in a test of package testutil itself, a value that
-// is not a literal, and Covers taken as a value.
-func fileClaims(file *ast.File, module string, inTestutil bool, at func(ast.Node) string) (claims []claim, faults []string) {
+// unread: a dot import, a value that is not a literal, and Covers taken as a value.
+// bareCovers refuses the uses inside package testutil.
+func fileClaims(file *ast.File, module string, at func(ast.Node) string) (claims []claim, faults []string) {
 	names := map[string]bool{}
 	for _, spec := range file.Imports {
 		if imported, err := strconv.Unquote(spec.Path.Value); err != nil || imported != module+"/internal/testutil" {
@@ -279,21 +288,6 @@ func fileClaims(file *ast.File, module string, inTestutil bool, at func(ast.Node
 		default:
 			names[spec.Name.Name] = true
 		}
-	}
-	if inTestutil {
-		// The names after a dot are fields and methods of other values.
-		selected := map[*ast.Ident]bool{}
-		ast.Inspect(file, func(n ast.Node) bool {
-			switch n := n.(type) {
-			case *ast.SelectorExpr:
-				selected[n.Sel] = true
-			case *ast.Ident:
-				if n.Name == "Covers" && !selected[n] {
-					faults = append(faults, at(n)+"Covers is claimed from package testutil_test, as testutil.Covers")
-				}
-			}
-			return true
-		})
 	}
 	covers := func(n ast.Node) bool {
 		sel, ok := n.(*ast.SelectorExpr)
@@ -332,4 +326,26 @@ func fileClaims(file *ast.File, module string, inTestutil bool, at func(ast.Node
 		return true
 	})
 	return claims, faults
+}
+
+// bareCovers returns a fault for each use of Covers by its bare name in a file
+// of package testutil, where no claim is read.
+func bareCovers(file *ast.File, at func(ast.Node) string) (faults []string) {
+	// The names after a dot are fields and methods of other values, and the name
+	// of a declaration is not a use.
+	other := map[*ast.Ident]bool{}
+	ast.Inspect(file, func(n ast.Node) bool {
+		switch n := n.(type) {
+		case *ast.FuncDecl:
+			other[n.Name] = true
+		case *ast.SelectorExpr:
+			other[n.Sel] = true
+		case *ast.Ident:
+			if n.Name == "Covers" && !other[n] {
+				faults = append(faults, at(n)+"Covers is claimed from package testutil_test, as testutil.Covers")
+			}
+		}
+		return true
+	})
+	return faults
 }

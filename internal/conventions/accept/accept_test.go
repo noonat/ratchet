@@ -470,6 +470,62 @@ func TestIncompleteResultsAreRefused(t *testing.T) {
 	}
 }
 
+func TestAFailureInMakeCheckFailsAccept(t *testing.T) {
+	t.Parallel()
+	testutil.Covers(t, "ENG-19/1")
+
+	const failure = "make check's results hold a failed test or package: run make check"
+	// Each of these needs only its line of evidence.
+	only := onlyFile(t, "AA-3/1\n")
+
+	// Nothing claims a criterion in the test that failed.
+	dir := newModule(t, nil)
+	record(t, dir, "check.json", "pass", ran{test: "TestOther", action: "fail"})
+	out, message := accept(dir, "-only", only)
+	if message != failure || !strings.Contains(out, "failed in make check: "+module+"/p.TestOther\n") {
+		t.Errorf("a failed test: error %q, output:\n%s", message, out)
+	}
+	record(t, dir, "check.json", "fail")
+	out, message = accept(dir, "-only", only)
+	if message != failure || !strings.Contains(out, "failed in make check: "+module+"/p\n") {
+		t.Errorf("a failed package: error %q, output:\n%s", message, out)
+	}
+	// A live run that failed is no result of make check.
+	record(t, dir, "check.json", "pass")
+	record(t, dir, "live-claude.json", "fail", ran{test: "TestOther", action: "fail"})
+	if out, message := accept(dir, "-only", only); message != "" {
+		t.Errorf("a failed live run: error %q, output:\n%s", message, out)
+	}
+}
+
+func TestAPackageThatDidNotCompileIsNotCoveredByALine(t *testing.T) {
+	t.Parallel()
+
+	// AA-3/1 has a line of evidence, and here a claim as well.
+	files := map[string]string{"p/live_test.go": testFile("//go:build live\n\n", "TestLiveClaude", "AA-3/1")}
+	only := onlyFile(t, "AA-3/1\n")
+	dir := newModule(t, files)
+	record(t, dir, "check.json", "pass")
+	if out, message := accept(dir, "-only", only); message != "" {
+		t.Errorf("before a live run: error %q, output:\n%s", message, out)
+	}
+	record(t, dir, "live-claude.json", "fail")
+	out, message := accept(dir, "-only", only)
+	const why = "AA-3/1: " + module + "/p.TestLiveClaude failed, or its package did\n"
+	if message != "1 of 1 criteria are not proven" || !strings.Contains(out, why) {
+		t.Errorf("error %q, output:\n%s", message, out)
+	}
+
+	// A claim that passed in another run is not undone by the package that did
+	// not compile in this one.
+	dir = newModule(t, map[string]string{"p/a_test.go": testFile("", "TestElsewhere", "AA-3/1")})
+	record(t, dir, "check.json", "pass", pass("TestElsewhere", "AA-3/1"))
+	record(t, dir, "live-claude.json", "fail")
+	if out, message := accept(dir, "-only", only); message != "" {
+		t.Errorf("error %q, output:\n%s", message, out)
+	}
+}
+
 func TestLiveResults(t *testing.T) {
 	t.Parallel()
 
@@ -524,6 +580,7 @@ func TestSourceFaults(t *testing.T) {
 		"dot import":              {"p/a_test.go", dot, "p/a_test.go:6: " + dotted},
 		"in package testutil":     {"internal/testutil/a_test.go", "package testutil\n\nfunc TestA(t *testing.T) { Covers(t, \"GATE-7/99\") }\n", "internal/testutil/a_test.go:3: " + inPackage},
 		"exported as a value":     {"internal/testutil/export_test.go", "package testutil\n\nvar Claim = Covers\n", "internal/testutil/export_test.go:3: " + inPackage},
+		"testutil outside a test": {"internal/testutil/wrap.go", "package testutil\n\nimport \"testing\"\n\nfunc Wrap(t *testing.T) { Covers(t, \"GATE-7/99\") }\n", "internal/testutil/wrap.go:5: " + inPackage},
 		"two names of the import": {"p/a_test.go", twice, module + "/p.TestA claims AA-1/98, which is not in the documents\n" + module + "/p.TestA claims AA-1/99, which is not in the documents"},
 		"in parentheses":          {"p/a_test.go", covers + "func TestA(t *testing.T) { (testutil.Covers)(t, \"AA-1/1\") }\n", "p/a_test.go:9: " + literal},
 		"twin packages":           {"p/a_test.go", twin("package p") + "func TestOne(t *testing.T) {}\n", "p/p_test.go:9: TestOne " + already + "p/a_test.go:4"},
@@ -568,8 +625,9 @@ func TestSourceFaults(t *testing.T) {
 			"p/d_test.go":          "//go:build live\n\npackage p\n\nfunc TestMain(m *testing.M) {}\n\nfunc helper() {}\n",
 			"p/testdata/e_test.go": testFile("", "TestE", "ZZ-1/1"),
 			// The same name in another folder, and a field named Covers.
-			"q/b_test.go":                 "package q\n\nfunc TestB(t *testing.T) {}\n",
-			"internal/testutil/f_test.go": "package testutil\n\nfunc TestF(t *testing.T) { _ = report.Covers }\n",
+			"q/b_test.go":                   "package q\n\nfunc TestB(t *testing.T) {}\n",
+			"internal/testutil/testutil.go": "package testutil\n\nfunc Covers() {}\n",
+			"internal/testutil/f_test.go":   "package testutil\n\nfunc TestF(t *testing.T) { _ = report.Covers }\n",
 		})
 		if err := run(dir, []string{"names"}, io.Discard); err != nil {
 			t.Error(err)

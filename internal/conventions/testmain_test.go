@@ -21,13 +21,29 @@ func TestMain(m *testing.M) {
 // platforms are those of ENG-1's release binaries.
 var platforms = []string{"linux/amd64", "linux/arm64", "darwin/amd64", "darwin/arm64"}
 
+// builds are the builds whose test binaries run: each platform, without the
+// live tag as in make check, and with it as in make check-live.
+func builds() map[string]build.Context {
+	contexts := map[string]build.Context{}
+	for _, platform := range platforms {
+		for name, tags := range map[string][]string{platform: nil, platform + " live": {"live"}} {
+			context := build.Default
+			context.GOOS, context.GOARCH, _ = strings.Cut(platform, "/")
+			context.BuildTags = tags
+			contexts[name] = context
+		}
+	}
+	return contexts
+}
+
 // packagesWithTests walks the tree and returns the folders that hold a test
-// file, and those among them that lack a TestMain that calls testutil.Main on
-// one of the platforms. The build has no live tag, as in make check.
+// file, and those among them that lack a TestMain that calls testutil.Main in
+// one of the builds that has a test file of the folder.
 func packagesWithTests(t *testing.T, tree string) (all, without []string) {
 	t.Helper()
-	// calls holds, for each folder, the platforms that have the TestMain.
-	calls := map[string]map[string]bool{}
+	// tests and calls hold, for each folder, the builds that have a test file
+	// and the TestMain.
+	tests, calls := map[string]map[string]bool{}, map[string]map[string]bool{}
 	err := filepath.WalkDir(tree, func(path string, d fs.DirEntry, err error) error {
 		if err != nil {
 			return err
@@ -49,22 +65,20 @@ func packagesWithTests(t *testing.T, tree string) (all, without []string) {
 		if err != nil {
 			return err
 		}
-		if calls[dir] == nil {
-			calls[dir] = map[string]bool{}
+		if tests[dir] == nil {
+			tests[dir], calls[dir] = map[string]bool{}, map[string]bool{}
 		}
-		if !callsMain(file) {
-			return nil
-		}
-		for _, platform := range platforms {
-			context := build.Default
-			context.GOOS, context.GOARCH, _ = strings.Cut(platform, "/")
-			context.BuildTags = nil
+		main := callsMain(file)
+		for name, context := range builds() {
 			built, err := context.MatchFile(filepath.Dir(path), d.Name())
 			if err != nil {
 				return err
 			}
 			if built {
-				calls[dir][platform] = true
+				tests[dir][name] = true
+				if main {
+					calls[dir][name] = true
+				}
 			}
 		}
 		return nil
@@ -72,9 +86,9 @@ func packagesWithTests(t *testing.T, tree string) (all, without []string) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	for dir, on := range calls {
+	for dir, on := range tests {
 		all = append(all, dir)
-		if len(on) < len(platforms) {
+		if len(calls[dir]) < len(on) {
 			without = append(without, dir)
 		}
 	}
@@ -108,7 +122,7 @@ func TestEveryPackageWithTestsCallsMain(t *testing.T) {
 
 	all, without := packagesWithTests(t, root)
 	for _, dir := range without {
-		t.Errorf("%s has tests, and no TestMain that calls testutil.Main on each of %v", dir, platforms)
+		t.Errorf("%s has tests, and no TestMain that calls testutil.Main in every build of %v, with and without live", dir, platforms)
 	}
 	// The floor fails a walk that found nothing (ENG-10).
 	if len(all) < 5 {
@@ -132,6 +146,15 @@ func TestPackagesWithoutMainAreFound(t *testing.T) {
 		"elsewhere/main_test.go":    "package p\n\nfunc TestMain(m *testing.M) { other.Main(m) }\n",
 		"notmain/a_test.go":         "package p\n\nfunc TestA(t *testing.T) { testutil.Main(nil) }\n",
 		"live/a_test.go":            plain,
+		"linux/a_test.go":           plain,
+		"name/a_test.go":            plain,
+		"arch/a_test.go":            plain,
+		"split/a_test.go":           plain,
+		"notlive/a_test.go":         plain,
+		"notlive/main_test.go":      "//go:build !live\n\n" + main,
+		"liveonly/a_test.go":        "//go:build live\n\n" + plain,
+		"liveok/main_test.go":       "//go:build live\n\n" + main,
+		"liveok/a_test.go":          "//go:build live\n\n" + plain,
 		"live/main_test.go":         "//go:build live\n\n" + main,
 		"linux/main_test.go":        "//go:build linux\n\n" + main,
 		"name/main_linux_test.go":   main,
@@ -146,10 +169,10 @@ func TestPackagesWithoutMainAreFound(t *testing.T) {
 	}
 
 	all, without := packagesWithTests(t, tree)
-	if want := []string{"arch", "elsewhere", "good", "linux", "live", "name", "none", "notmain", "other", "split"}; !slices.Equal(all, want) {
+	if want := []string{"arch", "elsewhere", "good", "linux", "live", "liveok", "liveonly", "name", "none", "notlive", "notmain", "other", "split"}; !slices.Equal(all, want) {
 		t.Errorf("packages with tests = %v, want %v", all, want)
 	}
-	if want := []string{"arch", "elsewhere", "linux", "live", "name", "none", "notmain", "other"}; !slices.Equal(without, want) {
+	if want := []string{"arch", "elsewhere", "linux", "live", "liveonly", "name", "none", "notlive", "notmain", "other"}; !slices.Equal(without, want) {
 		t.Errorf("packages without Main = %v, want %v", without, want)
 	}
 }

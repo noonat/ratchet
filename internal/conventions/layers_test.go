@@ -148,6 +148,7 @@ func TestImportsGoDownTheLayers(t *testing.T) {
 
 func TestLayerFaultsAreFound(t *testing.T) {
 	t.Parallel()
+	testutil.Covers(t, "ENG-18/1")
 
 	const doc = "# Engineering\n\n### ENG-18. Layers\n\n| Package | Holds |\n| --- | --- |\n" +
 		"| `top` | `not/a/package` |\n| `left`, `right` | x |\n| `internal/git` | x |\n| `internal/errors` | x |\n" +

@@ -531,8 +531,9 @@ condition holds, and failing with the last output it saw.
 ### ENG-12. The suite runs on Linux and macOS, and platform code is kept in one place
 
 **Requirement.** `make check` runs the full suite on the platform it runs on,
-and builds and vets the code for the other one. The full suite runs on both
-Linux and macOS before each merge to the default branch, in GitHub Actions
+and builds and vets the code for the other one. It vets both with and without
+the `live` build tag, and lints this platform's both ways. The full suite runs on
+both Linux and macOS before each merge to the default branch, in GitHub Actions
 (ENG-15). Code that differs by
 platform sits in files named for the platform, each with a fallback for
 platforms Ratchet does not target (see [concurrency.md](concurrency.md), "What
@@ -628,7 +629,9 @@ gofumpt's, with its extra rules, run through the pinned linter as
 command the repository's own plans gate on. The linter's version is pinned, and
 it is set to wait when another copy of it holds its lock, not to exit. When the
 Go command edits `go.mod` or `go.sum`, the edit is committed with the change
-that caused it.
+that caused it. `GOFLAGS` from the environment or from `go env -w` does not
+change what the checks run: the Makefile keeps only `-buildvcs` from it, because
+a value such as `-n` or `-exec=true` passes a check that ran nothing.
 
 Tests run in parallel. Each test function calls `t.Parallel()`, or a comment in
 it or above it that starts with `Not parallel:` says why it cannot.
@@ -970,6 +973,12 @@ claims it failed, whatever its line says, or when it has no line and that test
 did not run. A claim counts only if the test or subtest that made the call, the
 tests above it and its package passed, and none of its own subtests was skipped.
 Each program's live results are kept in their own file.
+
+`make accept` also fails when the results of `make check` hold a failed test or
+package, whether or not it claims a criterion. A claim in a package that did not
+compile counts as failed, so a line of evidence does not cover it, unless another
+run has it passing. `ONLY` is taken from make's command line and not from the
+environment.
 
 Every results file holds a hash of the source files, taken before its tests ran,
 and `make accept` refuses one whose hash is not the current one, or one that is

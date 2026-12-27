@@ -1,7 +1,17 @@
+# GOFLAGS from the environment, or from go env -w, could change what the checks
+# run: -n runs nothing, -exec=true passes every test and -tags=live starts real
+# programs. Only -buildvcs is kept. -mod=readonly is the go command's default,
+# and keeps GOFLAGS from being empty, which would let go env -w's value apply.
+# make install alone keeps the user's flags (ENG-1).
+ifneq ($(filter-out install,$(or $(MAKECMDGOALS),install)),)
+override GOFLAGS := -mod=readonly $(filter -buildvcs=%,$(GOFLAGS))
+export GOFLAGS
+endif
+
 GOLANGCI := go run github.com/golangci/golangci-lint/v2/cmd/golangci-lint@v2.15.0
 
 # The platform that make check builds and vets but cannot test (ENG-12).
-OTHER_OS := $(if $(filter darwin,$(shell go env GOOS)),linux,darwin)
+OTHER_OS := $(if $(filter darwin,$(shell GOFLAGS=-mod=readonly go env GOOS)),linux,darwin)
 
 # Results go in .build, which git ignores, so make check changes no tracked file.
 BUILD := .build
@@ -34,15 +44,20 @@ checks:
 fmt-check:
 	$(GOLANGCI) fmt --diff
 
+# The build with the live tag has files that the other one leaves out, and the
+# reverse, so each is linted and vetted.
 lint:
 	$(GOLANGCI) run ./...
+	$(GOLANGCI) run --build-tags=live ./...
 
 vet:
 	go vet ./...
+	go vet -tags=live ./...
 
 cross:
 	GOOS=$(OTHER_OS) go build -o /dev/null ./...
 	GOOS=$(OTHER_OS) go vet ./...
+	GOOS=$(OTHER_OS) go vet -tags=live ./...
 
 # Fails when a test or a line of evidence names a criterion that the documents
 # do not have (ENG-19).
@@ -57,8 +72,8 @@ test:
 	@mkdir -p $(BUILD)
 	@results=$$(mktemp $(BUILD)/check.XXXXXX) || exit 1; \
 	$(ACCEPT) hash > $$results || exit 1; \
-	echo "go test -race -count=1 -json ./..."; \
-	go test -race -count=1 -json ./... >> $$results; status=$$?; \
+	echo "go test -race -count=1 -short=false -run= -skip= -list= -tags= -json ./..."; \
+	go test -race -count=1 -short=false -run= -skip= -list= -tags= -json ./... >> $$results; status=$$?; \
 	go run ./internal/conventions/report $$results || status=1; \
 	mv $$results $(BUILD)/check.json || status=1; \
 	exit $$status
@@ -72,8 +87,8 @@ check-live:
 		program=$${entry%%:*}; pattern=$${entry#*:}; \
 		results=$$(mktemp $(BUILD)/live.XXXXXX) || exit 1; \
 		$(ACCEPT) hash > $$results || exit 1; \
-		echo "go test -tags=live -race -count=1 -json -run '$$pattern' ./..."; \
-		go test -tags=live -race -count=1 -json -run "$$pattern" ./... >> $$results || status=1; \
+		echo "go test -tags=live -race -count=1 -short=false -skip= -list= -json -run '$$pattern' ./..."; \
+		go test -tags=live -race -count=1 -short=false -skip= -list= -json -run "$$pattern" ./... >> $$results || status=1; \
 		go run ./internal/conventions/report $$results || status=1; \
 		mv $$results $(BUILD)/live-$$program.json || status=1; \
 	done; \
@@ -81,6 +96,7 @@ check-live:
 
 # Fails and names each criterion that nothing proves. ONLY=<file> limits it to
 # the criteria in the file. It reads the results that make check and make
-# check-live wrote, and runs no test.
+# check-live wrote, and runs no test. An ONLY in the environment is not taken,
+# since it would narrow the check without being asked for.
 accept:
-	@$(ACCEPT) check $(if $(filter undefined,$(origin ONLY)),,-only "$(ONLY)")
+	@$(ACCEPT) check $(if $(findstring command line,$(origin ONLY)),-only "$(ONLY)")

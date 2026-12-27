@@ -12,17 +12,18 @@ import (
 	"github.com/noonat/ratchet/internal/testutil"
 )
 
-// outsideEngine holds the packages that are not the engine (ENG-2): the command
-// line, and the tooling of tests and make check. Every other package is, with
-// the internal ones the engine is built from.
-var outsideEngine = []string{
-	".", "internal/cli", "internal/doc", "internal/install",
-	testutilDir, conventionsDir, reportDir, acceptDir,
-}
+// readsProcess holds the packages that may read the process (ENG-2): main, and
+// the tooling of tests and make check. Every other package takes what it needs
+// from its caller.
+var readsProcess = []string{".", testutilDir, conventionsDir, reportDir, acceptDir}
 
-// commandLineImports are what writes to the terminal, or reads the process's
-// arguments.
-var commandLineImports = []string{modulePath + "/internal/cli", modulePath + "/internal/term", "flag"}
+// commandLine holds the packages of the command line (ENG-2, ENG-18), which may
+// import what writes to the terminal. main passes them the rest.
+var commandLine = []string{"internal/cli", "internal/doc", "internal/install"}
+
+// terminalImports are the packages of the command line that write to the
+// terminal.
+var terminalImports = []string{modulePath + "/internal/cli", modulePath + "/internal/term"}
 
 // The check reads syntax and looks for the functions listed below, so an engine
 // package can still read the working directory or the environment through:
@@ -91,19 +92,21 @@ func relativeLiteral(arg ast.Expr) (string, bool) {
 	return literal.Value, !path.IsAbs(value)
 }
 
-// processUses returns each use of the process in the engine's files, tests
-// aside, and the number of files read.
+// processUses returns each use of the process in the files that may not use it,
+// tests aside, and the number of files read.
 func processUses(t *testing.T, tree string) (uses []string, files int) {
 	t.Helper()
 	for _, f := range goFiles(t, tree) {
-		if f.test || slices.Contains(outsideEngine, f.dir) {
+		if f.test || slices.Contains(readsProcess, f.dir) {
 			continue
 		}
 		files++
 		// names maps the name a file gives a package to the package's path.
 		names := map[string]string{}
 		for spec, imported := range f.imports() {
-			if slices.Contains(commandLineImports, imported) {
+			// flag reads the process's arguments, which main passes in.
+			terminal := slices.Contains(terminalImports, imported) && !slices.Contains(commandLine, f.dir)
+			if terminal || imported == "flag" {
 				uses = append(uses, f.at(spec)+": imports "+imported)
 			}
 			if processState[imported] == nil {
@@ -159,16 +162,17 @@ func TestTheEngineLeavesTheProcessAlone(t *testing.T) {
 
 	uses, files := processUses(t, root)
 	for _, use := range uses {
-		t.Errorf("%s: the engine takes this from its caller (ENG-2)", use)
+		t.Errorf("%s: this is taken from the caller (ENG-2)", use)
 	}
 	// The floor fails a walk that found nothing (ENG-10).
 	if files < 2 {
-		t.Errorf("read %d files of the engine", files)
+		t.Errorf("read %d files", files)
 	}
 }
 
 func TestUsesOfTheProcessAreFound(t *testing.T) {
 	t.Parallel()
+	testutil.Covers(t, "ENG-2/1")
 
 	const source = `package p
 
@@ -265,17 +269,18 @@ func f(dir string) {
 `
 	tree := t.TempDir()
 	for name, content := range map[string]string{
-		"paths/a.go":           paths,
-		"api/a.go":             source,
-		"engine/dot.go":        "//go:build live\n\npackage p\n\nimport . \"os\"\n",
-		"status/a_darwin.go":   "package p\n\nimport \"os\"\n\nvar home, _ = os.UserHomeDir()\n",
-		"internal/git/a.go":    "package p\n\nimport \"os\"\n\nvar env = os.Environ()\n",
-		"api/a_test.go":        source,
-		"main.go":              source,
-		"internal/cli/a.go":    source,
-		"internal/doc/a.go":    source,
-		"testdata/a.go":        source,
-		"internal/clinot/a.go": "package p\n\nimport \"os\"\n\nvar x = os.Exit\n",
+		"paths/a.go":            paths,
+		"api/a.go":              source,
+		"engine/dot.go":         "//go:build live\n\npackage p\n\nimport . \"os\"\n",
+		"status/a_darwin.go":    "package p\n\nimport \"os\"\n\nvar home, _ = os.UserHomeDir()\n",
+		"internal/git/a.go":     "package p\n\nimport \"os\"\n\nvar env = os.Environ()\n",
+		"api/a_test.go":         source,
+		"main.go":               source,
+		"internal/cli/a.go":     "package p\n\nimport (\n\t\"flag\"\n\t\"os\"\n\n\t\"" + modulePath + "/internal/term\"\n)\n\nvar v = os.Getenv(\"A\")\n",
+		"internal/doc/a.go":     "package p\n\nimport \"" + modulePath + "/internal/cli\"\n\nfunc f() { print(1) }\n",
+		"internal/install/a.go": "package p\n\nimport \"os\"\n\nvar x, _ = os.Getwd()\n",
+		"testdata/a.go":         source,
+		"internal/clinot/a.go":  "package p\n\nimport \"os\"\n\nvar x = os.Exit\n",
 	} {
 		write(t, tree, name, content)
 	}
@@ -299,6 +304,10 @@ func f(dir string) {
 		"api/a.go:4: imports flag",
 		"engine/dot.go:5: imports os with a dot, which hides its uses",
 		"internal/clinot/a.go:5: os.Exit",
+		"internal/cli/a.go:4: imports flag",
+		"internal/cli/a.go:10: os.Getenv",
+		"internal/doc/a.go:5: the builtin print",
+		"internal/install/a.go:5: os.Getwd",
 		"internal/git/a.go:5: os.Environ",
 		"status/a_darwin.go:5: os.UserHomeDir",
 		`paths/a.go:11: os/exec.LookPath`,
@@ -339,7 +348,7 @@ func f(dir string) {
 		`paths/a.go:46: path/filepath.WalkDir with the relative path "gg"`,
 	}
 	slices.Sort(want)
-	if !slices.Equal(uses, want) || files != 6 {
+	if !slices.Equal(uses, want) || files != 9 {
 		t.Errorf("read %d files, uses:\n%s\nwant:\n%s", files, strings.Join(uses, "\n"), strings.Join(want, "\n"))
 	}
 }

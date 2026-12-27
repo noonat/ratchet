@@ -95,7 +95,10 @@ func requirePass(t *testing.T, dir string) string {
 	}
 	// The linter and go vet for the other platform report what these two
 	// report on the fixtures, so only the echoed commands show that they ran.
-	for _, command := range []string{"go vet ./...", "GOOS=" + otherOS() + " go build -o /dev/null ./..."} {
+	for _, command := range []string{
+		"go vet ./...", "go vet -tags=live ./...",
+		"GOOS=" + otherOS() + " go build -o /dev/null ./...", "GOOS=" + otherOS() + " go vet -tags=live ./...",
+	} {
 		if !strings.Contains(out, "\n"+command+"\n") {
 			t.Errorf("make check did not run %q:\n%s", command, out)
 		}
@@ -142,11 +145,17 @@ func TestCheckFailsOnAFileForTheOtherPlatform(t *testing.T) {
 
 	other := otherOS()
 	const broken = "package fix\n\nvar _ int = \"not an int\"\n"
-	// go build reads no test file, so each kind of file is tried alone.
-	for _, name := range []string{"fix/fix_" + other + ".go", "fix/fix_" + other + "_test.go"} {
+	// go build reads no test file, so each kind of file is tried alone. The
+	// files with the live tag are in no build of make test.
+	for name, content := range map[string]string{
+		"fix/fix_" + other + ".go":           broken,
+		"fix/fix_" + other + "_test.go":      broken,
+		"fix/fix_live_" + other + "_test.go": "//go:build live\n\n" + broken,
+		"fix/fix_live_test.go":               "//go:build live\n\n" + broken,
+	} {
 		dir := fixture(t, map[string]string{
 			"fix/fix.go": "// Package fix is a fixture.\npackage fix\n",
-			name:         broken,
+			name:         content,
 		})
 		requireFailure(t, dir, name)
 	}
@@ -301,6 +310,21 @@ import "os"
 // Leave ignores an error, which only the linter reports.
 func Leave() { os.Chdir(".") }
 `})
+	requireFailure(t, dir, "errcheck")
+
+	// Only a build with the live tag has this file.
+	dir = fixture(t, map[string]string{
+		"fix/fix.go": "// Package fix is a fixture.\npackage fix\n",
+		"fix/live.go": `//go:build live
+
+package fix
+
+import "os"
+
+// Leave ignores an error.
+func Leave() { os.Chdir(".") }
+`,
+	})
 	requireFailure(t, dir, "errcheck")
 }
 
