@@ -125,28 +125,12 @@ func TestCheckFailsOnUngroupedParametersAndUnclothedReturns(t *testing.T) {
 	t.Parallel()
 	testutil.Covers(t, "ENG-14/3")
 
-	const params = `package fix
-
-// Add returns the sum.
-func Add(PARAMS) int { return a + b }
-`
-	const returns = `package fix
-
-// Pair returns two numbers.
-func Pair() (a, b int) {
-	a, b = 1, 2
-	RETURN
-}
-`
-	dir := bare(t, map[string]string{
-		"fix/doc.go":     "// Package fix is a fixture.\npackage fix\n",
-		"fix/params.go":  strings.Replace(params, "PARAMS", "a int, b int", 1),
-		"fix/returns.go": strings.Replace(returns, "RETURN", "return", 1),
-	})
+	dir := bare(t, fixtureFiles(t, "unformatted"))
 	requireFailure(t, dir, "fmt-check", "fix/params.go", "fix/returns.go")
 
-	write(t, dir, "fix/params.go", strings.Replace(params, "PARAMS", "a, b int", 1))
-	write(t, dir, "fix/returns.go", strings.Replace(returns, "RETURN", "return a, b", 1))
+	for name, content := range fixtureFiles(t, "formatted") {
+		write(t, dir, name, content)
+	}
 	if out, err := makeTarget(t, dir, "fmt-check"); err != nil {
 		t.Errorf("make fmt-check: %v\n%s", err, out)
 	}
@@ -184,26 +168,7 @@ func TestCheckListsUnmarkedSlowTests(t *testing.T) {
 
 	// The fixture's tests have to take a fixed time, which ENG-11 otherwise
 	// rules out.
-	dir := fixture(t, map[string]string{"fix/fix_test.go": `package fix
-
-import (
-	"testing"
-	"time"
-
-	"github.com/noonat/ratchet/internal/testutil"
-)
-
-func TestUnmarked(t *testing.T) {
-	t.Parallel()
-	time.Sleep(2 * time.Second)
-}
-
-func TestMarked(t *testing.T) {
-	testutil.Slow(t)
-	t.Parallel()
-	time.Sleep(2 * time.Second)
-}
-`})
+	dir := fixture(t, fixtureFiles(t, "slow"))
 	out := requirePass(t, dir, "test")
 	if !strings.Contains(out, "did not call testutil.Slow:\n  github.com/noonat/ratchet/fix.TestUnmarked ") {
 		t.Errorf("make check did not list the unmarked test:\n%s", out)
@@ -224,45 +189,9 @@ func TestEachRunExecutesTheTestsIntoItsOwnResultsFile(t *testing.T) {
 	testutil.Slow(t)
 	t.Parallel()
 
-	// The fixture's test records the results file that exists while it runs.
-	dir := fixture(t, map[string]string{
-		"fix/fix_test.go": `package fix
-
-import (
-	"fmt"
-	"os"
-	"path/filepath"
-	"slices"
-	"testing"
-)
-
-func TestRecord(t *testing.T) {
-	t.Parallel()
-	names, err := filepath.Glob("../.build/check.*")
-	if err != nil {
-		t.Fatal(err)
-	}
-	names = slices.DeleteFunc(names, func(n string) bool { return filepath.Base(n) == "check.json" })
-	f, err := os.OpenFile("../names", os.O_APPEND|os.O_CREATE|os.O_WRONLY, 0o644)
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer func() { _ = f.Close() }()
-	if _, err := fmt.Fprintln(f, names); err != nil {
-		t.Fatal(err)
-	}
-}
-`,
-		// Go caches the result of this package's test if make check lets it.
-		"still/still_test.go": `package still
-
-import "testing"
-
-func TestNothing(t *testing.T) {
-	t.Parallel()
-}
-`,
-	})
+	// The fixture's fix test records the results file that exists while it runs.
+	// Go caches the result of the still package's test if make check lets it.
+	dir := fixture(t, fixtureFiles(t, "record"))
 	requirePass(t, dir, "test")
 	if out := requirePass(t, dir, "test"); strings.Contains(out, "(cached)") {
 		t.Errorf("make test reused a test result:\n%s", out)
@@ -283,13 +212,9 @@ func TestCheckFailsWhenTheReportFails(t *testing.T) {
 	t.Parallel()
 
 	dir := fixture(t, nil)
-	write(t, dir, "internal/conventions/cmd/report/main.go", `// Command report fails.
-package main
-
-import "os"
-
-func main() { os.Exit(1) }
-`)
+	for name, content := range fixtureFiles(t, "report_fails") {
+		write(t, dir, name, content)
+	}
 	write(t, dir, "internal/conventions/cmd/report/report.go", "package main\n")
 	requireFailure(t, dir, "test", "go test -race")
 }
@@ -298,24 +223,16 @@ func TestCheckFailsOnALintFinding(t *testing.T) {
 	testutil.Slow(t)
 	t.Parallel()
 
-	const source = `package fix
-
-import "os"
-
-// Leave ignores an error, which only the linter reports.
-func Leave() { os.Chdir(".") }
-`
-	dir := bare(t, map[string]string{
-		"fix/doc.go":   "// Package fix is a fixture.\npackage fix\n",
-		"fix/leave.go": source,
-	})
+	dir := bare(t, fixtureFiles(t, "lint"))
 	requireFailure(t, dir, "lint", "errcheck")
 
 	// Only a build with the live tag has this file.
 	if err := os.Remove(filepath.Join(dir, "fix/leave.go")); err != nil {
 		t.Fatal(err)
 	}
-	write(t, dir, "fix/live.go", "//go:build live\n\n"+source)
+	for name, content := range fixtureFiles(t, "lint_live") {
+		write(t, dir, name, content)
+	}
 	requireFailure(t, dir, "lint", "errcheck", "fix/live.go")
 }
 
@@ -323,33 +240,6 @@ func TestCheckFailsOnAFailingTestAndADataRace(t *testing.T) {
 	testutil.Slow(t)
 	t.Parallel()
 
-	dir := fixture(t, map[string]string{
-		"broken/broken_test.go": `package broken
-
-import "testing"
-
-func TestBroken(t *testing.T) {
-	t.Parallel()
-	t.Error("the fixture's failure")
-}
-`,
-		"race/race_test.go": `package race
-
-import "testing"
-
-func TestRace(t *testing.T) {
-	t.Parallel()
-	n := 0
-	done := make(chan struct{})
-	go func() {
-		n++
-		close(done)
-	}()
-	n++
-	<-done
-	t.Log(n)
-}
-`,
-	})
+	dir := fixture(t, fixtureFiles(t, "race"))
 	requireFailure(t, dir, "test", "the fixture's failure", "--- FAIL: TestBroken", "DATA RACE", "--- FAIL: TestRace")
 }

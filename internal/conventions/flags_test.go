@@ -12,36 +12,6 @@ import (
 // hostile are flags that would each stop a check from failing.
 const hostile = "-short -tags=live -run=Nothing -skip=. -list=. -n -c -exec=true"
 
-// The fixture's only fault that an ordinary run sees is in a slow test, and its
-// live test must not run.
-var flagFixture = map[string]string{
-	"fix/slow_test.go": `package fix
-
-import (
-	"testing"
-
-	"github.com/noonat/ratchet/internal/testutil"
-)
-
-func TestSlow(t *testing.T) {
-	testutil.Slow(t)
-	t.Parallel()
-	t.Error("the slow test ran")
-}
-`,
-	"fix/live_test.go": `//go:build live
-
-package fix
-
-import "testing"
-
-func TestLiveClaude(t *testing.T) {
-	t.Parallel()
-	t.Error("the live test ran")
-}
-`,
-}
-
 func requireTestFailure(t *testing.T, dir string, env ...string) {
 	t.Helper()
 	out, err := makeTargetIn(t, dir, env, "test")
@@ -54,7 +24,9 @@ func TestGoFlagsOfTheEnvironmentDoNotChangeWhatRuns(t *testing.T) {
 	testutil.Slow(t)
 	t.Parallel()
 
-	dir := fixture(t, flagFixture)
+	// The fixture's only fault that an ordinary run sees is in a slow test, and
+	// its live test must not run.
+	dir := fixture(t, fixtureFiles(t, "flags"))
 	requireTestFailure(t, dir, "GOFLAGS=-buildvcs=false "+hostile)
 
 	// go env -w writes this file, and the go command reads it when GOFLAGS is

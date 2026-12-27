@@ -150,12 +150,6 @@ func TestLayerFaultsAreFound(t *testing.T) {
 	t.Parallel()
 	testutil.Covers(t, "ENG-18/1")
 
-	const doc = "# Engineering\n\n### ENG-18. Layers\n\n| Package | Holds |\n| --- | --- |\n" +
-		"| `top` | `not/a/package` |\n| `left`, `right` | x |\n| `internal/git` | x |\n| `internal/errors` | x |\n" +
-		"| `internal/testutil`, `internal/conventions`, `internal/conventions/cmd/report` | x |\n| `unplaced` | x |\n\n" +
-		"From the top, the layers are:\n\n1. `main`, `internal/conventions` and\n   `internal/conventions/cmd/report`\n" +
-		"2. `top`\n3. `left` and `right`\n4. `internal/git`\n5. `internal/errors`\n6. `ghost` and `left`\n\n" +
-		"7. `not/a/layer`, after the list.\n"
 	imports := func(dirs ...string) string {
 		content := "package p\n\n"
 		for _, dir := range dirs {
@@ -165,7 +159,7 @@ func TestLayerFaultsAreFound(t *testing.T) {
 	}
 	tree := t.TempDir()
 	for name, content := range map[string]string{
-		"docs/engineering.md":                  doc,
+		"docs/engineering.md":                  fixtureFiles(t, "layers")["docs/engineering.md"],
 		"main.go":                              imports("top"),
 		"main_test.go":                         imports("internal/testutil", "internal/errors"),
 		"top/a.go":                             imports("left", "internal/errors") + "import _ \"fmt\"\n",

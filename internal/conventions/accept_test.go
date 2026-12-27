@@ -10,24 +10,6 @@ import (
 	"github.com/noonat/ratchet/internal/testutil"
 )
 
-// claiming is a test file of a fixture with one test that claims a criterion
-// and then runs body.
-func claiming(criterion, body string) string {
-	return `package fix
-
-import (
-	"testing"
-
-	"github.com/noonat/ratchet/internal/testutil"
-)
-
-func TestClaim(t *testing.T) {
-	t.Parallel()
-	testutil.Covers(t, "` + criterion + `")
-` + body + `}
-`
-}
-
 // makeTarget runs make with the arguments in the fixture.
 func makeTarget(t *testing.T, dir string, args ...string) (string, error) {
 	t.Helper()
@@ -49,10 +31,7 @@ func TestCheckFailsOnAClaimOfNoCriterion(t *testing.T) {
 	t.Parallel()
 	testutil.Covers(t, "ENG-19/3")
 
-	dir := fixture(t, map[string]string{
-		"fix/fix_test.go":  claiming("GATE-7/99", ""),
-		"fix/twin_test.go": "package fix_test\n\nimport \"testing\"\n\nfunc TestClaim(t *testing.T) {\n\tt.Parallel()\n}\n",
-	})
+	dir := fixture(t, fixtureFiles(t, "unknown_claim"))
 	write(t, dir, "internal/conventions/evidence.txt", "GATE-7/98 open no such criterion\n")
 	requireFailure(t, dir, "names", "fix.TestClaim claims GATE-7/99, which is not in the documents",
 		"internal/conventions/evidence.txt:1: GATE-7/98 is not a criterion",
@@ -66,9 +45,8 @@ func TestMakeAcceptRefusesResultsOfSourceThatChangedDuringTheTests(t *testing.T)
 	t.Parallel()
 	testutil.Covers(t, "ENG-19/5")
 
-	dir := fixture(t, map[string]string{"fix/fix_test.go": strings.Replace(
-		claiming("ENG-1/2", "\tif err := os.WriteFile(\"written.txt\", nil, 0o644); err != nil {\n\t\tt.Fatal(err)\n\t}\n"),
-		"import (\n", "import (\n\t\"os\"\n", 1)})
+	// The fixture's test writes a file in its folder while it runs.
+	dir := fixture(t, fixtureFiles(t, "changed_source"))
 	if out, err := makeTarget(t, dir, "test"); err != nil {
 		t.Fatalf("make test: %v\n%s", err, out)
 	}
@@ -107,10 +85,7 @@ func TestMakeAcceptReadsTheResultsOfMakeCheck(t *testing.T) {
 	testutil.Covers(t, "ENG-19/1")
 	testutil.Covers(t, "ENG-19/5")
 
-	dir := fixture(t, map[string]string{
-		"fix/fix_test.go":   claiming("ENG-1/2", ""),
-		"skip/skip_test.go": claiming("ENG-3/1", "\tt.Skip(\"the fixture's skip\")\n"),
-	})
+	dir := fixture(t, fixtureFiles(t, "make_check"))
 	// This is the one whole make check of the real commands that passes.
 	requireCheck(t, dir)
 
@@ -180,20 +155,7 @@ func TestMakeCheckLiveRunsOneProgramsTests(t *testing.T) {
 	testutil.Slow(t)
 	t.Parallel()
 
-	live := func(program, criterion string) string {
-		return "//go:build live\n\n" + strings.Replace(claiming(criterion, ""), "TestClaim", "TestLive"+program, 1)
-	}
-	dir := fixture(t, map[string]string{
-		"fix/doc.go":           "// Package fix is a fixture.\npackage fix\n",
-		"fix/claude_test.go":   live("Claude", "ENG-1/2"),
-		"other/doc.go":         "// Package other is a fixture.\npackage other\n",
-		"other/podman_test.go": strings.Replace(live("Podman", "ENG-3/1"), "package fix", "package other", 1),
-		"failing/doc.go":       "// Package failing is a fixture.\npackage failing\n",
-		"failing/eyeball_test.go": strings.Replace(strings.Replace(
-			live("Eyeball", "ENG-3/3"), "package fix", "package failing", 1),
-			"}\n", "\tt.Error(\"the live failure\")\n}\n", 1),
-		"plain/plain_test.go": claiming("ENG-3/2", ""),
-	})
+	dir := fixture(t, fixtureFiles(t, "live"))
 	// make test is the part of make check that writes the results.
 	if out, err := makeTarget(t, dir, "test"); err != nil {
 		t.Fatalf("make test: %v\n%s", err, out)

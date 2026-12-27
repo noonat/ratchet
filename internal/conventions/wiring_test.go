@@ -12,14 +12,13 @@ import (
 	"github.com/noonat/ratchet/internal/testutil"
 )
 
-// fakeGo stands in for the go command. It records its arguments, and fails when
-// it is the call that FAKE_FAIL numbers. WriteScript runs it once with no log.
-const fakeGo = `#!/bin/sh
-if [ "$1 $2" = "env GOOS" ]; then echo linux; exit 0; fi
-[ -n "$FAKE_LOG" ] || exit 0
-echo "${GOOS:+GOOS=$GOOS }go $*" >>"$FAKE_LOG"
-[ $(($(wc -l <"$FAKE_LOG"))) != "$FAKE_FAIL" ]
-`
+// fakeGo returns a script that stands in for the go command. It records its
+// arguments, and fails when it is the call that FAKE_FAIL numbers. WriteScript
+// runs it once with no log.
+func fakeGo(t *testing.T) string {
+	t.Helper()
+	return fixtureFiles(t, "fake_go")["go"]
+}
 
 // commands are what make check asks of go, in order, with the name of each
 // results file cut off.
@@ -55,7 +54,7 @@ func TestCheckRunsEveryCommandAndFailsWithEach(t *testing.T) {
 
 	dir := bare(t, nil)
 	bin := t.TempDir()
-	testutil.WriteScript(t, filepath.Join(bin, "go"), fakeGo)
+	testutil.WriteScript(t, filepath.Join(bin, "go"), fakeGo(t))
 	path := "PATH=" + bin + string(os.PathListSeparator) + os.Getenv("PATH")
 
 	want := commands()
@@ -93,7 +92,7 @@ func TestMakeRefusesFlagsThatWouldPassAFault(t *testing.T) {
 
 	dir := bare(t, nil)
 	bin := t.TempDir()
-	testutil.WriteScript(t, filepath.Join(bin, "go"), fakeGo)
+	testutil.WriteScript(t, filepath.Join(bin, "go"), fakeGo(t))
 	path := "PATH=" + bin + string(os.PathListSeparator) + os.Getenv("PATH")
 	run := func(env string, args ...string) (string, error) {
 		log := "FAKE_LOG=" + filepath.Join(t.TempDir(), "log")

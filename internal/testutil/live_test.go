@@ -10,15 +10,16 @@ import (
 	"github.com/noonat/ratchet/internal/testutil"
 )
 
-// fakeProgram stands in for the real program a live test runs. It prints what
-// it was given.
-const fakeProgram = `#!/bin/sh
-echo "args=$*"
-for name in HOME XDG_CONFIG_HOME XDG_STATE_HOME XDG_DATA_HOME CLAUDE_CONFIG_DIR; do
-	eval "echo \"$name=\${$name-unset}\""
-done
-echo "found=$(command -v claude) $(command -v podman)"
-`
+// fakeProgram returns a script that stands in for the real program a live test
+// runs. It prints what it was given.
+func fakeProgram(t *testing.T) string {
+	t.Helper()
+	content, err := os.ReadFile("testdata/fake_program.sh")
+	if err != nil {
+		t.Fatal(err)
+	}
+	return string(content)
+}
 
 func TestLiveCommandGivesOneProgramTheUsersFolders(t *testing.T) {
 	testutil.Slow(t)
@@ -26,7 +27,7 @@ func TestLiveCommandGivesOneProgramTheUsersFolders(t *testing.T) {
 
 	u := newUser(t)
 	real := filepath.Join(u.bin, "claude")
-	testutil.WriteScript(t, real, fakeProgram)
+	testutil.WriteScript(t, real, fakeProgram(t))
 	u.env["XDG_DATA_HOME"] = filepath.Join(u.home, "data")
 
 	out := u.pass(t, "unchecked-live claude")
@@ -92,7 +93,7 @@ func TestLiveCommandNeedsTheLiveTag(t *testing.T) {
 			t.Parallel()
 			u := newUser(t)
 			u.binary = tt.binary
-			testutil.WriteScript(t, filepath.Join(u.bin, "claude"), fakeProgram)
+			testutil.WriteScript(t, filepath.Join(u.bin, "claude"), fakeProgram(t))
 			out, err := u.run(t, "live claude")
 			ran := strings.Contains(out, "args=an-argument\n")
 			if tt.live && (err != nil || !ran) {

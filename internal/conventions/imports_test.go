@@ -89,15 +89,16 @@ func TestForbiddenErrorImportsAreFound(t *testing.T) {
 	t.Parallel()
 	testutil.Covers(t, "ENG-18/2")
 
+	fixtures := fixtureFiles(t, "imports")
 	tree := t.TempDir()
 	for name, content := range map[string]string{
-		"internal/errors/e.go":       "package errors\n\nimport (\n\t\"errors\"\n\n\t\"github.com/cockroachdb/errors/errbase\"\n)\n",
+		"internal/errors/e.go":       fixtures["internal/errors/e.go"],
 		"internal/errors/sub/s.go":   "package sub\n\nimport \"errors\"\n",
 		"internal/myerrors/m.go":     "package myerrors\n\nimport \"errors\"\n",
 		"other/internal/errors/o.go": "package errors\n\nimport \"errors\"\n",
 		"a/a_test.go":                "package a\n\nimport crdb \"github.com/cockroachdb/errors\"\n",
 		"a/live.go":                  "//go:build live\n\npackage a\n\nimport . \"github.com/cockroachdb/errors/oserror\"\n",
-		"a/fine.go":                  "package a\n\nimport (\n\t\"github.com/noonat/ratchet/internal/errors\"\n\t\"github.com/cockroachdb/errorsbutnot\"\n)\n",
+		"a/fine.go":                  fixtures["a/fine.go"],
 		"a/testdata/t.go":            "package t\n\nimport \"errors\"\n",
 		".hidden/h.go":               "package h\n\nimport \"errors\"\n",
 		"a/notgo.txt":                "import \"errors\"\n",

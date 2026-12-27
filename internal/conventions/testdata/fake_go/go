@@ -1,0 +1,5 @@
+#!/bin/sh
+if [ "$1 $2" = "env GOOS" ]; then echo linux; exit 0; fi
+[ -n "$FAKE_LOG" ] || exit 0
+echo "${GOOS:+GOOS=$GOOS }go $*" >>"$FAKE_LOG"
+[ $(($(wc -l <"$FAKE_LOG"))) != "$FAKE_FAIL" ]

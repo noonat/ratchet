@@ -13,14 +13,16 @@ import (
 	"github.com/noonat/ratchet/internal/testutil"
 )
 
-// plan is a document with criteria of each shape.
-const plan = "# Plan\n\n" +
-	"### AA-1. A list\n\n**Requirement.**\n- not a criterion\n\n**Reason.** x\n\n" +
-	"**Acceptance.**\n- one, over\n  two lines\n  - nested\n\n- two\n```\n- in a fence\n### ZZ-9. In a fence\n```\n- three\n\n" +
-	"**Rejected.**\n- not a criterion\n\n" +
-	"### AA-2. A paragraph\n\n**Acceptance.** One thing, over\ntwo lines.\n\n**Costs.**\n- not a criterion\n\n" +
-	"### AA-3. A lead-in and a list\n\n**Acceptance.** Each of these:\n- one\n- two\n\n## Next part\n\n- not a criterion\n\n" +
-	"### AA-4. A numbered list at the end\n\n**Acceptance.**\n1. one\n2. two\n"
+// testdata returns a file of the testdata folder, which the go command does not
+// read.
+func testdata(t *testing.T, name string) string {
+	t.Helper()
+	content, err := os.ReadFile(filepath.Join("testdata", name))
+	if err != nil {
+		t.Fatal(err)
+	}
+	return string(content)
+}
 
 const module = "example.com/m"
 
@@ -55,7 +57,7 @@ func newModule(t *testing.T, files map[string]string) string {
 	dir := t.TempDir()
 	put(t, dir, map[string]string{
 		"go.mod":       "module " + module + "\n",
-		"docs/plan.md": plan,
+		"docs/plan.md": testdata(t, "plan.md"),
 		evidenceFile:   "AA-3/1 2026-01-02, Linux: it printed ok.\n\nAA-3/2 open nobody has tried it\n",
 		"p/p_test.go":  testFile("", "TestOne", "AA-1/1", "TestTwo", "AA-1/2"),
 	})
@@ -354,13 +356,13 @@ func TestResultsOfOtherSourceAreRefused(t *testing.T) {
 	} {
 		t.Run(name, func(t *testing.T) {
 			t.Parallel()
-			dir := newModule(t, map[string]string{name: fileContent(name)})
+			dir := newModule(t, map[string]string{name: fileContent(t, name)})
 			record(t, dir, "check.json", "pass", one)
 			only := onlyFile(t, "AA-1/1\n")
 			if _, message := accept(dir, "-only", only); message != "" {
 				t.Fatalf("before the change: %s", message)
 			}
-			put(t, dir, map[string]string{name: fileContent(name) + "\n"})
+			put(t, dir, map[string]string{name: fileContent(t, name) + "\n"})
 			if _, message := accept(dir, "-only", only); message != changed {
 				t.Errorf("after the change: error %q, want %q", message, changed)
 			}
@@ -422,10 +424,11 @@ func TestResultsOfOtherSourceAreRefused(t *testing.T) {
 }
 
 // fileContent keeps the files that accept parses valid.
-func fileContent(name string) string {
+func fileContent(t *testing.T, name string) string {
+	t.Helper()
 	switch name {
 	case "docs/plan.md":
-		return plan
+		return testdata(t, "plan.md")
 	case evidenceFile:
 		return "AA-3/1 2026-01-02, done\n"
 	case "p/p.go":
@@ -564,28 +567,24 @@ func TestLiveResults(t *testing.T) {
 func TestSourceFaults(t *testing.T) {
 	t.Parallel()
 
-	const covers = "package p\n\nimport (\n\t\"testing\"\n\n\t\"" + module + "/internal/testutil\"\n)\n\n"
 	const literal = "Covers is called in a test function, with a string literal"
 	const dotted = "testutil is imported with a dot, which hides its Covers calls"
 	const inPackage = "Covers is claimed from package testutil_test, as testutil.Covers"
 	const already = "is declared in this folder already, at "
-	const dot = "package p\n\nimport (\n\t\"testing\"\n\n\t. \"" + module + "/internal/testutil\"\n)\n\nfunc TestA(t *testing.T) { Covers(t, \"GATE-7/99\") }\n"
-	const twice = "package p\n\nimport (\n\ta \"" + module + "/internal/testutil\"\n\tb \"" + module + "/internal/testutil\"\n)\n\n" +
-		"func TestA(t *testing.T) { a.Covers(t, \"AA-1/98\"); b.Covers(t, \"AA-1/99\") }\n"
 	twin := func(clause string) string { return clause + "\n\nfunc TestTwin(t *testing.T) {}\n" }
 	const liveNamedSuffix = " is named as a live test, and its file does not need the live tag"
 	for name, tt := range map[string]struct{ file, content, want string }{
 		"unknown claim":           {"p/a_test.go", testFile("", "TestA", "AA-1/99"), module + "/p.TestA claims AA-1/99, which is not in the documents"},
 		"unknown live claim":      {"p/a_darwin_test.go", testFile("//go:build live\n\n", "TestLiveClaude", "ZZ-1/1"), module + "/p.TestLiveClaude claims ZZ-1/1, which is not in the documents"},
-		"not a literal":           {"p/a_test.go", covers + "const id = \"AA-1/1\"\n\nfunc TestA(t *testing.T) { testutil.Covers(t, id) }\n", "p/a_test.go:11: " + literal},
-		"in a helper":             {"p/a_test.go", covers + "func helper(t *testing.T) { testutil.Covers(t, \"AA-1/1\") }\n", "p/a_test.go:9: " + literal},
-		"as a value":              {"p/a_test.go", covers + "func TestA(t *testing.T) { f := testutil.Covers; f(t, \"AA-1/1\") }\n", "p/a_test.go:9: " + literal},
-		"dot import":              {"p/a_test.go", dot, "p/a_test.go:6: " + dotted},
+		"not a literal":           {"p/a_test.go", testdata(t, "not_literal/p/a_test.go"), "p/a_test.go:11: " + literal},
+		"in a helper":             {"p/a_test.go", testdata(t, "in_helper/p/a_test.go"), "p/a_test.go:9: " + literal},
+		"as a value":              {"p/a_test.go", testdata(t, "as_value/p/a_test.go"), "p/a_test.go:9: " + literal},
+		"dot import":              {"p/a_test.go", testdata(t, "dot_import/p/a_test.go"), "p/a_test.go:6: " + dotted},
 		"in package testutil":     {"internal/testutil/a_test.go", "package testutil\n\nfunc TestA(t *testing.T) { Covers(t, \"GATE-7/99\") }\n", "internal/testutil/a_test.go:3: " + inPackage},
 		"exported as a value":     {"internal/testutil/export_test.go", "package testutil\n\nvar Claim = Covers\n", "internal/testutil/export_test.go:3: " + inPackage},
 		"testutil outside a test": {"internal/testutil/wrap.go", "package testutil\n\nimport \"testing\"\n\nfunc Wrap(t *testing.T) { Covers(t, \"GATE-7/99\") }\n", "internal/testutil/wrap.go:5: " + inPackage},
-		"two names of the import": {"p/a_test.go", twice, module + "/p.TestA claims AA-1/98, which is not in the documents\n" + module + "/p.TestA claims AA-1/99, which is not in the documents"},
-		"in parentheses":          {"p/a_test.go", covers + "func TestA(t *testing.T) { (testutil.Covers)(t, \"AA-1/1\") }\n", "p/a_test.go:9: " + literal},
+		"two names of the import": {"p/a_test.go", testdata(t, "two_imports/p/a_test.go"), module + "/p.TestA claims AA-1/98, which is not in the documents\n" + module + "/p.TestA claims AA-1/99, which is not in the documents"},
+		"in parentheses":          {"p/a_test.go", testdata(t, "in_parentheses/p/a_test.go"), "p/a_test.go:9: " + literal},
 		"twin packages":           {"p/a_test.go", twin("package p") + "func TestOne(t *testing.T) {}\n", "p/p_test.go:9: TestOne " + already + "p/a_test.go:4"},
 		"live name":               {"p/a_test.go", "package p\n\nfunc TestLiveEyeballX(t *testing.T) {}\n", "p/a_test.go:3: TestLiveEyeballX" + liveNamedSuffix},
 		"live file":               {"p/a_test.go", "//go:build live\n\npackage p\n\nfunc TestPlain(t *testing.T) {}\n", "p/a_test.go:5: TestPlain is a live test, so its name starts with TestLive and its program"},
@@ -622,7 +621,7 @@ func TestSourceFaults(t *testing.T) {
 	t.Run("no fault", func(t *testing.T) {
 		t.Parallel()
 		dir := newModule(t, map[string]string{
-			"p/a_test.go":          covers + "func TestA(t *testing.T) { t.Run(\"a\", func(t *testing.T) { testutil.Covers(t, \"AA-1/1\") }) }\n\nfunc TestLiveCommandX(t *testing.T) {}\n",
+			"p/a_test.go":          testdata(t, "no_fault/p/a_test.go"),
 			"p/b_linux_test.go":    "package p\n\nfunc TestB(t *testing.T) {}\n",
 			"p/c_test.go":          "//go:build !live\n\npackage p\n\nfunc TestC(t *testing.T) {}\n",
 			"p/d_test.go":          "//go:build live\n\npackage p\n\nfunc TestMain(m *testing.M) {}\n\nfunc helper() {}\n",

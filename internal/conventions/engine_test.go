@@ -174,109 +174,18 @@ func TestUsesOfTheProcessAreFound(t *testing.T) {
 	t.Parallel()
 	testutil.Covers(t, "ENG-2/1")
 
-	const source = `package p
-
-import (
-	"flag"
-	"fmt"
-	o "os"
-	"log"
-	"log/slog"
-	"path/filepath"
-	"syscall"
-
-	"` + modulePath + `/internal/cli"
-	"` + modulePath + `/internal/term"
-)
-
-func f(run logger) {
-	o.Exit(1)
-	_ = o.Getenv("A")
-	get := o.Getwd
-	fmt.Println(o.Stdout, o.Args)
-	log.Fatal("x")
-	slog.Info("x")
-	_, _ = filepath.Abs("x")
-	_ = syscall.Environ()
-	print("x")
-	println("x")
-
-	// What takes its writer, file or folder from the caller is fine.
-	fmt.Fprintln(nil, fmt.Sprint(o.ReadFile, filepath.Join, syscall.ENOENT))
-	log.New(nil, "", 0).Print("x")
-	run.Print("x")
-}
-`
-	paths := `package p
-
-import (
-	o "os"
-	"os/exec"
-	"os/user"
-	"path/filepath"
-)
-
-func f(dir string) {
-	exec.LookPath("git")
-	user.Current()
-	o.NewFile(1, "")
-	o.CreateTemp("", "x")
-	o.MkdirTemp("", "x")
-	o.Chmod("a", 0)
-	o.Chown("b", 0, 0)
-	o.Chtimes("c", t, t)
-	o.CopyFS("d", nil)
-	o.Create("e")
-	o.DirFS(".")
-	o.Lchown("f", 0, 0)
-	o.Link("g", "/h")
-	o.Link("/i", "j")
-	o.Lstat("k")
-	o.Mkdir("l", 0)
-	o.MkdirAll("m", 0)
-	o.Open("n")
-	o.OpenFile("o", 0, 0)
-	o.OpenInRoot("p", "/q")
-	o.OpenRoot("r")
-	o.ReadDir("s")
-	o.ReadFile(` + "\x60" + `t/u` + "\x60" + `)
-	o.Readlink("v")
-	o.Remove("w")
-	o.RemoveAll("x")
-	o.Rename("y", "/z")
-	o.Rename("/y", "z")
-	o.Stat("..")
-	o.Symlink("/target", "aa")
-	o.Truncate("bb", 0)
-	o.WriteFile("cc", nil, 0)
-	filepath.EvalSymlinks("dd")
-	filepath.Glob("*.ee")
-	filepath.Walk("ff", nil)
-	filepath.WalkDir("gg", nil)
-
-	// What the syntax does not show to be relative passes.
-	o.ReadFile(dir)
-	o.ReadFile(dir + "/a")
-	o.ReadFile("/absolute")
-	o.CreateTemp(dir, "x")
-	o.MkdirTemp("/absolute", "")
-	o.WriteFile(dir, []byte("text"), 0)
-	o.OpenInRoot(dir, "name")
-	o.Symlink("relative/target", dir)
-	exec.Command("git")
-	o.ReadFile()
-}
-`
+	fixtures := fixtureFiles(t, "engine")
+	source := fixtures["api/a.go"]
 	tree := t.TempDir()
 	for name, content := range map[string]string{
-		"paths/a.go":            paths,
+		"paths/a.go":            fixtures["paths/a.go"],
 		"api/a.go":              source,
 		"engine/dot.go":         "//go:build live\n\npackage p\n\nimport . \"os\"\n",
 		"status/a_darwin.go":    "package p\n\nimport \"os\"\n\nvar home, _ = os.UserHomeDir()\n",
 		"internal/git/a.go":     "package p\n\nimport \"os\"\n\nvar env = os.Environ()\n",
 		"api/a_test.go":         source,
 		"main.go":               source,
-		"internal/cli/a.go":     "package p\n\nimport (\n\t\"flag\"\n\t\"os\"\n\n\t\"" + modulePath + "/internal/term\"\n)\n\nvar v = os.Getenv(\"A\")\n",
+		"internal/cli/a.go":     fixtures["internal/cli/a.go"],
 		"internal/doc/a.go":     "package p\n\nimport \"" + modulePath + "/internal/cli\"\n\nfunc f() { print(1) }\n",
 		"internal/install/a.go": "package p\n\nimport \"os\"\n\nvar x, _ = os.Getwd()\n",
 		"testdata/a.go":         source,

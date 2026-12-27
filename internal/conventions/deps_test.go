@@ -162,9 +162,6 @@ func TestDependencyFaultsAreFound(t *testing.T) {
 	testutil.Covers(t, "ENG-3/2")
 	testutil.Covers(t, "ENG-4/1")
 
-	const doc = "# Engineering\n\n### ENG-4. Modules\n\n| Module | Use |\n| --- | --- |\n" +
-		"| `example.com/allowed` | `example.com/not-a-row` |\n\nTest-only: `example.com/asserts`, for tests\n(ENG-11).\n\n" +
-		"`example.com/mentioned` is not listed.\n\n**Rejected.**\n\n| Module | Why |\n| --- | --- |\n| `example.com/rejected` | x |\n\n### ENG-5. Next\n\n| `example.com/later` | x |\n"
 	imports := func(paths ...string) string {
 		content := "package p\n\n"
 		for _, p := range paths {
@@ -175,7 +172,7 @@ func TestDependencyFaultsAreFound(t *testing.T) {
 	const ownPrefix = modulePath + "/"
 	tree := t.TempDir()
 	for name, content := range map[string]string{
-		"docs/engineering.md": doc,
+		"docs/engineering.md": fixtureFiles(t, "deps")["docs/engineering.md"],
 		"ok/a.go":             imports("fmt", "go/ast", "example.com/allowed", "example.com/allowed/sub", ownPrefix+"ok"),
 		"ok/a_test.go":        imports("example.com/asserts", ownPrefix+"internal/testutil"),
 		// The fixture's own testutil is test code.
