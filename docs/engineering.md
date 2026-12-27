@@ -854,7 +854,7 @@ nothing else. These are the packages:
 | `internal/git`, `internal/proc`, `internal/files` | Git (ENG-13), child processes (ENG-17), and locks and atomic writes (CON-1) |
 | `internal/markdown` | Markdown blocks from goldmark, and the YAML in front matter and fenced blocks as checked nodes (ENG-5) |
 | `internal/errors`, `internal/term` | The wrappers for `cockroachdb/errors` and `golang.org/x/term`. `internal/cli` wraps `urfave/cli` |
-| `internal/testutil`, `internal/conventions` | Test setup and helpers (ENG-8), and the tests of ENG-16 |
+| `internal/testutil`, `internal/conventions`, `internal/conventions/report` | Test setup and helpers (ENG-8), the tests of ENG-16, and the program that prints the results of `make check` |
 
 An import goes only from a package to one in a lower layer. From the top, the
 layers are `main`; `internal/cli`; `internal/doc` and `internal/install`;

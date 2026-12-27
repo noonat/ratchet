@@ -1,0 +1,2 @@
+ENG-14/1 2026-12-27, Linux, Go 1.26.8: `make check` in a clean checkout (a scratch repository with one commit of the module's files, not the default branch) exited 0, printed "make check took 10s", and then `git status --porcelain` printed nothing.
+ENG-14/2 2026-12-27, Linux, Go 1.26.8: two `make check` runs started together in one folder of that scratch repository both exited 0, printing "make check took 12s" and "make check took 12s", and then `git status --porcelain` printed nothing.

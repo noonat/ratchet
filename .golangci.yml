@@ -1,0 +1,15 @@
+version: "2"
+
+run:
+  # Two gates can run at once (GATE-10). Without this, the second linter retries
+  # the lock for 5 seconds and then exits with an error (ENG-14).
+  allow-serial-runners: true
+
+formatters:
+  enable:
+    - gofumpt
+  settings:
+    gofumpt:
+      extra:
+        group-params: true
+        clothe-returns: true
