@@ -4,6 +4,11 @@ package cli
 import (
 	"fmt"
 	"io"
+	"slices"
+	"strings"
+
+	"github.com/noonat/ratchet/api"
+	"github.com/noonat/ratchet/internal/errors"
 )
 
 // Process is what a command takes from the process that runs it. The command
@@ -20,17 +25,50 @@ type Process struct {
 	Env []string
 }
 
+const help = `usage: ratchet --version
+       ratchet --help
+`
+
 // Run runs one command and returns its exit code.
 func Run(p Process) int {
-	// The result of a write to standard error is dropped, because each such
-	// write is on a path that already returns a nonzero code.
-	if len(p.Args) == 1 && p.Args[0] == "--version" {
-		if _, err := fmt.Fprintf(p.Stdout, "ratchet %s\n", version()); err != nil {
-			_, _ = fmt.Fprintf(p.Stderr, "ratchet: writing the output: %v\n", err)
-			return 1
-		}
-		return 0
+	return finish(p, optionsOf(p), nil, run(p))
+}
+
+func run(p Process) error {
+	var output string
+	switch {
+	case len(p.Args) == 1 && p.Args[0] == "--version":
+		output = "ratchet " + version() + "\n"
+	case len(p.Args) == 1 && p.Args[0] == "--help":
+		output = help
+	default:
+		return usage(p.Args)
 	}
-	_, _ = fmt.Fprintln(p.Stderr, "usage: ratchet --version")
-	return 2
+	if _, err := io.WriteString(p.Stdout, output); err != nil {
+		return errors.Wrap(err, "writing the output")
+	}
+	return nil
+}
+
+// usage refuses arguments that are not a command, and says what was wrong
+// (AGC-5).
+func usage(args []string) error {
+	words := slices.DeleteFunc(slices.Clone(args), func(a string) bool { return a == "--json" })
+	var message string
+	switch {
+	case len(words) == 0:
+		message = "no command was given"
+	case words[0] == "--version" || words[0] == "--help":
+		// Either takes no other argument, --json included.
+		extra := args[0]
+		if extra == words[0] {
+			extra = args[1]
+		}
+		message = fmt.Sprintf("unexpected argument %q with %s", extra, words[0])
+	case strings.HasPrefix(words[0], "-"):
+		message = fmt.Sprintf("unknown flag %q", words[0])
+	default:
+		message = fmt.Sprintf("unknown command %q", words[0])
+	}
+	return &api.Refusal{Code: api.CodeUsage, Message: message, Fix: []string{"ratchet --help"}}
 }

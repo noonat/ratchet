@@ -656,6 +656,12 @@ JSON goes to standard output, and a gate's live output goes to standard error
 (AGC-15), so the document can be read whole. A command-line mistake with
 `--json` given prints an error object with the code `usage` and exits 2.
 
+An error that is not a refusal (ENG-6), such as a failed system call that no row
+of AGC-10 covers, has no code and prints no document, with or without `--json`.
+Its message goes to standard error, standard output stays empty, and the command
+exits 1. A caller treats empty standard output with exit 1 as a failure it cannot
+branch on.
+
 The documents and their fields are below. Field names are in `snake_case`. A
 field marked optional is left out when it has no value, and never written as
 `null`. The one place `null` appears is a row of `ratchet log`, which holds what
@@ -805,7 +811,7 @@ to one file that a reviewer can see.
 | Code | Meaning |
 | --- | --- |
 | 0 | The command did what was asked. This includes a step left waiting for acks (AGC-3), and a listing that shows unreadable plans |
-| 1 | A refusal, a failed gate, a finding of the check command, a plan `ratchet fmt --check` finds not formatted, or a batch where any ID was refused |
+| 1 | A refusal, a failed gate, a finding of the check command, a plan `ratchet fmt --check` finds not formatted, a batch where any ID was refused, or an error that is not a refusal (ENG-6) |
 | 2 | The command line was wrong (AGC-5) |
 
 `ratchet check` exits 1 on any finding (STA-15). `ratchet plan verify --sweep`

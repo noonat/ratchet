@@ -291,7 +291,7 @@ context saying what Ratchet was doing, and with a stack. An error Ratchet made,
 or one already wrapped, is returned as it is, and wrapped again only to add
 context. An error from a child process carries the process's standard error.
 
-The stack is shown only when `RATCHET_DEBUG` is set (AGC-4). The message a
+The stack is shown only when `RATCHET_DEBUG` is `1` (AGC-4). The message a
 user sees is the chain of contexts and the cause.
 
 A refusal, such as a close with an open todo, is not an error in this sense. It

@@ -10,6 +10,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/noonat/ratchet/internal/errors"
 	"github.com/noonat/ratchet/internal/testutil"
 )
 
@@ -32,25 +33,78 @@ func output(t *testing.T, env []string, name string, args ...string) string {
 	return string(out)
 }
 
-func TestVersionOfABuildWithNoFlags(t *testing.T) {
+// The subtests run one binary, built with no flags.
+func TestTheBuiltBinary(t *testing.T) {
 	testutil.Slow(t)
 	t.Parallel()
-	testutil.Covers(t, "AGC-16/1")
 
 	binary := filepath.Join(t.TempDir(), "ratchet")
 	output(t, nil, "go", "build", "-o", binary, ".")
 
-	info, err := buildinfo.ReadFile(binary)
-	if err != nil {
-		t.Fatal(err)
+	t.Run("version", func(t *testing.T) {
+		t.Parallel()
+		testutil.Covers(t, "AGC-16/1")
+
+		info, err := buildinfo.ReadFile(binary)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if info.Main.Version == "" {
+			t.Fatal("the build information has no version")
+		}
+		got := output(t, nil, binary, "--version")
+		if want := "ratchet " + info.Main.Version + "\n"; got != want {
+			t.Errorf("--version printed %q, want %q", got, want)
+		}
+	})
+
+	// main passes the environment and standard error on, and exits with the
+	// code of the command line.
+	t.Run("a failed write with RATCHET_DEBUG", func(t *testing.T) {
+		t.Parallel()
+
+		// A file opened for reading fails every write to it.
+		readOnly, err := os.Open("go.mod")
+		if err != nil {
+			t.Fatal(err)
+		}
+		t.Cleanup(func() { _ = readOnly.Close() })
+		code, stderr := failed(t, testutil.MakeEnv("RATCHET_DEBUG=1"), readOnly, binary, "--version")
+
+		_, stack, _ := strings.Cut(stderr, "-- stack trace:\n  | ")
+		if code != 1 || !strings.HasPrefix(stack, "github.com/noonat/ratchet/internal/cli.") {
+			t.Errorf("exit %d, want 1 and a stack that starts in internal/cli:\n%s", code, stderr)
+		}
+	})
+
+	t.Run("an unknown command", func(t *testing.T) {
+		t.Parallel()
+
+		code, stderr := failed(t, nil, nil, binary, "lst")
+		if code != 2 || !strings.Contains(stderr, `"lst"`) || !strings.Contains(stderr, "ratchet --help") {
+			t.Errorf("exit %d, want 2 and a message that names lst and ratchet --help:\n%s", code, stderr)
+		}
+	})
+}
+
+// failed runs a command that is expected to fail, and returns its exit code and
+// standard error. A nil stdout discards standard output.
+func failed(t *testing.T, env []string, stdout *os.File, name string, args ...string) (int, string) {
+	t.Helper()
+	cmd := exec.CommandContext(t.Context(), name, args...)
+	cmd.Env = env
+	if stdout != nil {
+		cmd.Stdout = stdout
 	}
-	if info.Main.Version == "" {
-		t.Fatal("the build information has no version")
+	var stderr strings.Builder
+	cmd.Stderr = &stderr
+	var exit *exec.ExitError
+	if err := cmd.Run(); errors.As(err, &exit) {
+		return exit.ExitCode(), stderr.String()
+	} else if err != nil {
+		t.Fatalf("%s %s: %v", name, strings.Join(args, " "), err)
 	}
-	got := output(t, nil, binary, "--version")
-	if want := "ratchet " + info.Main.Version + "\n"; got != want {
-		t.Errorf("--version printed %q, want %q", got, want)
-	}
+	return 0, stderr.String()
 }
 
 // A linked worktree and a build with no version control both give "(devel)",
