@@ -434,8 +434,9 @@ func (f *folder) checkReplaceable(name string, info fs.FileInfo) error {
 	// The mode does not show an access list or a read-only mount.
 	file, err := f.root.OpenFile(name, probeFlags, 0)
 	if err != nil {
-		// Another program may have taken the name since the file was read.
-		if now, statErr := f.root.Lstat(name); errors.Is(statErr, fs.ErrNotExist) || statErr == nil && !os.SameFile(now, info) {
+		// A replacement can reuse the inode of the regular file that was read.
+		now, statErr := f.root.Lstat(name)
+		if errors.Is(statErr, fs.ErrNotExist) || statErr == nil && (!now.Mode().IsRegular() || !os.SameFile(now, info)) {
 			return errMoved
 		}
 		return errors.Wrap(err, "the file cannot be written")
