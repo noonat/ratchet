@@ -1,0 +1,210 @@
+{
+  "path": "a.md",
+  "id": "p-11111111",
+  "title": "Export",
+  "priority": "P1",
+  "group": "billing",
+  "approval": "draft",
+  "work": "started",
+  "step_counts": {
+    "closed": 1,
+    "total": 4
+  },
+  "waiting_on": [],
+  "ready_to_land": false,
+  "warnings": [],
+  "blocked": 1,
+  "started_ahead": 0,
+  "detached": 1,
+  "dependencies": [],
+  "waited_on_by": [
+    {
+      "id": "p-22222222",
+      "title": "B"
+    }
+  ],
+  "steps": [
+    {
+      "id": "s-2725cf",
+      "title": "Query",
+      "status": "closed",
+      "markers": [],
+      "after_landing": false,
+      "todos": [
+        {
+          "id": "t-821072",
+          "text": "Write the query",
+          "state": "done"
+        }
+      ],
+      "gates": [
+        {
+          "command": "make check",
+          "repo": "app",
+          "dir": ".",
+          "latest": {
+            "command": "make check",
+            "repo": "app",
+            "dir": ".",
+            "outcome": "passed",
+            "exit": 0,
+            "seconds": 1.5,
+            "at": "2026-03-01T10:00:00Z"
+          },
+          "reused": false
+        }
+      ],
+      "acks": [],
+      "error": {
+        "code": "unmapped-repo",
+        "message": "the repository \"app\" is not mapped, because no ratchet.json with a \"workspace\" object was found; run ratchet workspace init, then map the repository",
+        "fix": [
+          "ratchet workspace init",
+          "ratchet workspace map app <dir>"
+        ]
+      }
+    },
+    {
+      "id": "s-183625",
+      "title": "Stream",
+      "status": "waiting-for-acks",
+      "markers": [],
+      "after_landing": false,
+      "todos": [
+        {
+          "id": "t-93627e",
+          "text": "Stream the rows",
+          "state": "done"
+        }
+      ],
+      "gates": [
+        {
+          "command": "make check",
+          "repo": "app",
+          "dir": ".",
+          "latest": {
+            "command": "make check",
+            "repo": "app",
+            "dir": ".",
+            "outcome": "reused",
+            "exit": 0,
+            "seconds": 0,
+            "at": "2026-03-01T10:00:00Z"
+          },
+          "reused": true
+        },
+        {
+          "command": "make lint",
+          "repo": "app",
+          "dir": ".",
+          "latest": {
+            "command": "make lint",
+            "repo": "app",
+            "dir": ".",
+            "outcome": "passed",
+            "exit": 0,
+            "seconds": 1.5,
+            "at": "2026-03-01T10:02:00Z"
+          },
+          "reused": false
+        }
+      ],
+      "acks": [
+        {
+          "name": "reviewed",
+          "claim": "The rows stream",
+          "given": false
+        }
+      ],
+      "error": {
+        "code": "unmapped-repo",
+        "message": "the repository \"app\" is not mapped, because no ratchet.json with a \"workspace\" object was found; run ratchet workspace init, then map the repository",
+        "fix": [
+          "ratchet workspace init",
+          "ratchet workspace map app <dir>"
+        ]
+      }
+    },
+    {
+      "id": "s-4be22c",
+      "title": "Ship",
+      "status": "working",
+      "markers": [
+        {
+          "kind": "blocked",
+          "reason": "no tag key"
+        }
+      ],
+      "after_landing": false,
+      "todos": [
+        {
+          "id": "t-c1cf30",
+          "text": "Tag it",
+          "state": "skipped",
+          "reason": "tags are automatic"
+        },
+        {
+          "id": "t-c5e122",
+          "text": "Announce it",
+          "state": "open"
+        }
+      ],
+      "gates": [
+        {
+          "command": "make check",
+          "repo": "app",
+          "dir": ".",
+          "reused": false
+        }
+      ],
+      "acks": [],
+      "error": {
+        "code": "unmapped-repo",
+        "message": "the repository \"app\" is not mapped, because no ratchet.json with a \"workspace\" object was found; run ratchet workspace init, then map the repository",
+        "fix": [
+          "ratchet workspace init",
+          "ratchet workspace map app <dir>"
+        ]
+      }
+    },
+    {
+      "id": "s-5c704c",
+      "title": "Restart",
+      "status": "open",
+      "markers": [],
+      "after_landing": true,
+      "todos": [
+        {
+          "id": "t-259640",
+          "text": "Restart it",
+          "state": "open"
+        }
+      ],
+      "gates": [
+        {
+          "command": "make check",
+          "repo": "app",
+          "dir": ".",
+          "reused": false
+        }
+      ],
+      "acks": [],
+      "error": {
+        "code": "unmapped-repo",
+        "message": "the repository \"app\" is not mapped, because no ratchet.json with a \"workspace\" object was found; run ratchet workspace init, then map the repository",
+        "fix": [
+          "ratchet workspace init",
+          "ratchet workspace map app <dir>"
+        ]
+      }
+    }
+  ],
+  "detached_groups": [
+    {
+      "step": "s-abcdef",
+      "title": "Old step",
+      "rows": 1
+    }
+  ],
+  "detached_skips": []
+}

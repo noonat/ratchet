@@ -1,6 +1,6 @@
 # Finding plans and repositories
 
-Every Ratchet command needs two answers before it can act: which plans it is
+A Ratchet command needs two answers before it can act: which plans it is
 acting on, and where each repository a plan names is on disk. This document
 defines how both are found.
 
@@ -20,7 +20,7 @@ happens says where they are.
 
 | Question | Answered by | Needed for |
 | --- | --- | --- |
-| Which plans? | `--plan`, `--dir`, or the workspace file's `plans` | every command |
+| Which plans? | `--plan`, `--dir`, or the workspace file's `plans` | every command but `plan init` |
 | Where is each repository? | the workspace file's `repos` | running gates, and fingerprints |
 
 Listing, finishing and resetting todos read and write only the plan file, and so
@@ -32,7 +32,7 @@ nothing set up.
 
 ## The scope
 
-### DIS-1. Every command acts on one scope, and a missing scope is an error that says how to name one
+### DIS-1. Every command but `plan init` acts on one scope, and a missing scope is an error that says how to name one
 
 **Requirement.** A command's scope is the set of plans it reads. It is the
 first of these that applies:
@@ -42,7 +42,11 @@ first of these that applies:
 3. The `plans` folders of the workspace file (DIS-4).
 
 With none of these, the command fails. The error names all three ways to give
-a scope, and the command that writes a workspace file.
+a scope, and the command that writes a workspace file. `ratchet plan init` is
+the exception (ID-1). It names its file, it is what a user runs before there is
+any plan to list, and the command printed for a `--plan` file that is not a plan
+has no `--plan`. It refuses a scope that is given and cannot be read, since a new ID
+could then be one of its plans'.
 
 **Reason.** The scope decides which plans Ratchet searches for an ID (ID-7) and
 which plans a status view shows. A wrong guess would therefore act on the wrong
@@ -79,6 +83,15 @@ recursively. A file is a plan by the rule in
 - sorts results by path within the scope
 - treats a folder that does not exist as an error naming the path.
 
+A file is read when its name ends in `.md`, in any case. A link, a pipe or
+anything else that is not a regular file is passed over. A folder or a file that
+cannot be read refuses the command as `io`, because a listing without it looks
+like one with no such plan. A file that several paths lead to, such as through
+two `plans` folders where one holds the other, is listed once, and each of its
+paths below a folder is a name for it. It shows under the first of those paths
+in order, and with several folders the plans are in the order of the paths they
+show under, so the order of the folders changes nothing.
+
 **Reason.** Plan homes gain subfolders: one per project, a `done/` folder for
 finished plans, or a folder per user in a shared repository. When a search
 covered one level only, a workspace whose plans folder was above those
@@ -112,12 +125,19 @@ list would look the same as a folder with no plans in it.
 4. a file name, with or without `.md`
 5. a prefix of a path or file name within the scope.
 
-The first kind with any match decides. For the third, any file that exists is a
+The first kind with any match decides. Two plans with the one plan ID that was
+given are copies of one plan, and are refused as `duplicate-plan-id` (ID-2).
+For the third, any file that exists is a
 match: one that is not a plan is refused as `not-a-plan` (FMT-1), and a plan
 outside the scope is refused as `no-match`, saying that it is outside the scope.
 Two or more matches of that kind are refused, listing each. When nothing
 matches, the error shows the list command and at most five plans with the name
 somewhere in their path.
+
+Names match with their case, and the paths offered for a name with no match do
+not need it. An empty name matches nothing. Output names a plan by its path
+within the scope where that path means this plan alone, and else by its absolute
+path.
 
 **Reason.** A user types a short name, an agent copies a path, and another tool
 stores a plan ID, and all three mean the same plan. An ambiguous name is refused
@@ -168,13 +188,16 @@ A file has these top-level keys, and each role has its own object:
 | Key in `defaults` | Meaning |
 | --- | --- |
 | `commits` | `user` or `agent`, as above, where the workspace file does not say |
-| `approval` | `eyeball` or `none`: whether a run confirms approval in Eyeball, where the workspace file does not say |
+| `approval` | `eyeball` or `none`: whether a run confirms approval in Eyeball. Either file can turn it on |
 
 The user's file is `ratchet.json` under `$XDG_CONFIG_HOME/ratchet/`, or
 `~/.config/ratchet/` when that variable is unset. It holds only `version` and
 `defaults`, and a `workspace` or `repository` object in it is an error. A
 `defaults` object in any other file is an error. A value in the workspace file
-wins over the same value in `defaults`.
+wins over the same value in `defaults`, except `approval`, which either file
+can turn on and neither can turn off (EYE-4). A relative `XDG_CONFIG_HOME` is
+ignored, as the XDG base directory specification says, and so is a relative
+`HOME`.
 
 A file with a `workspace` object is a workspace file. Ratchet reads the
 `repository` object of the file at the root of each directory the workspace
@@ -195,9 +218,19 @@ A small file with both roles:
 
 Paths are absolute, or relative to the file's folder. An unknown key at any
 level is an error that gives the key, its object, and the nearest known key in
-that object. A repository mapped to a subfolder of a git work tree is an error
-too (DIS-6). A version higher than the running Ratchet supports is refused with
-both numbers. A file with any of these errors is refused whole, with the code
+that object, or, for a key of another object, that object. A repository mapped
+to a subfolder of a git work tree is an error too (DIS-6). A version higher than
+the running Ratchet supports is refused with both numbers, and nothing else in
+that file is reported.
+
+A file is one JSON object in UTF-8 with no byte order mark, of at most 1 MiB.
+Keys are matched with their case. A repeated key, `null`, a blank string and a
+string holding NUL or half of a surrogate pair are errors. `log_days` is a whole
+number from 0 to 100000. The numbers of `run` are whole numbers from 1 to
+1000000000, and `transport_retries` may also be 0. `silence` and `timeout` are
+times above zero with a unit, such as `90s`, as a gate's `timeout` is in a plan.
+
+A file with any of these errors is refused whole, with the code
 `bad-settings`, by every command that reads it except `ratchet check`, which
 reports it.
 
@@ -282,7 +315,22 @@ directory and in each parent. The last directory it checks is the parent of the
 root of the enclosing git work tree. It takes the outermost file found. A
 `ratchet.json` with no `workspace` object, such as a repository's own file, is
 passed over. Outside any git work tree, only the working directory is checked.
-Links in the working directory's path are resolved first.
+Links in the working directory's path are resolved first. A `ratchet.json` that
+is a link is read where it is found, so its paths are relative to the folder
+holding the link.
+
+A directory is the root of a git work tree when it holds a `.git` file, as a
+linked work tree and a submodule do, or a `.git` folder with a `HEAD` in it. Git
+passes over a `.git` folder with no `HEAD`, such as an empty one, and over one
+that cannot be searched, such as another user's.
+
+Ratchet reads the candidates from the outermost inward, and stops at the first
+with a `workspace` object. A file it reads that has an error refuses the command
+as DIS-4 says, and so does one that cannot be read, is not a regular file or is
+a link to nothing, as `io`. Passing over such a file would let an outer file
+with a misspelled `workspace` key give way to an inner one with another
+mapping. A file named by `--workspace` with no `workspace` object is refused as
+`bad-settings`.
 
 The outermost file wins so that a repository whose own `ratchet.json` maps
 `{"app": "."}`, which lets it work alone, still joins a workspace of several
@@ -335,8 +383,15 @@ a repository the workspace does not map, or there is no workspace file, the
 step's gates are unknown, as in FMT-10: its todos can be worked, but Ratchet
 refuses its close, and the error names the repository, the workspace file
 Ratchet looked for, and the command that adds a mapping. A missing mapped
-directory is the same kind of error, and names the directory. A `dir` that
-climbs out of the repository, by `..` or by a link, is an error.
+directory is the same kind of error, and names the directory, and so is a mapped
+path that is not a directory or cannot be read. A `dir` that climbs out of the
+repository, by `..` or by a link, is an error. Each part of `dir` that exists is
+resolved in turn, so a link that leaves the repository is an error even above a
+part that is missing or one that leads back in, and so is a link to nothing.
+`..` goes up from where the parts before it lead, and after a part that is
+missing it is an error. A gate written in a plan has its `dir` cleaned as text
+first (GATE-1), so `out/..` there is `.` even when `out` is a link. The gate
+still cannot leave the repository, because the cleaned path is what is resolved.
 
 If the `dir` folder is missing when its gate is about to run, that command fails
 before it starts, and the error names the directory and the repository it was
@@ -464,9 +519,14 @@ committed file.
 - The same plan file read from two workspaces has the same IDs, because IDs
   depend only on the plan ID and the text (see [ids.md](ids.md)).
 - A plan whose `depends_on` names another plan is resolved within the scope.
-  With `--plan`, that scope is the workspace's `plans` folders when there is a
-  workspace file, and the plan's own folder when there is not (see
-  [ordering.md](ordering.md)).
+  With `--plan`, that scope is the workspace's `plans` folders when a workspace
+  file lists any, and else the plan's own folder. Neither is read for a plan
+  with no `depends_on` entry (see
+  [ordering.md](ordering.md)). The other plans are read only for this: no name
+  reaches them. One with the ID of the plan `--plan` names is left out, since it
+  is likely the same plan in another checkout. A folder or a file among them
+  that cannot be read is a warning, and a missing `plans` folder is still an
+  error.
 - A workspace cannot declare that its branches already contain other plans'
   unmerged work. It does not need to, because a dependency is met once its work
   is done, merged or not (ORD-9).

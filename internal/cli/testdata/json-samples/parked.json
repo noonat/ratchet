@@ -1,0 +1,1 @@
+{"results":[{"id":"t-b45263","ok":false,"kind":"todo","plan":"a.md","before":{"state":"open"},"error":{"code":"parked","message":"t-b45263 cannot be changed, because the plan is parked: later","fix":["ratchet plan append unpark a.md"],"path":"a.md"}}],"workspace":"/tmp/json-samples/w/ratchet.json"}

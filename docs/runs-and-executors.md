@@ -72,11 +72,12 @@ so a step the user reopens during a run is worked next. The run stops when:
 
 | What happened | The run | Ending | Exit |
 | --- | --- | --- | --- |
-| Every step is closed | ends, saying the plan is finished | `finished` | 0 |
+| Every step is closed, and the plan is finished (STA-6) | ends, saying the plan is finished | `finished` | 0 |
+| No step is left to work, and the plan is neither finished nor ready to land (STA-6) | stops, naming the finding that keeps it from that and its line (ORD-9), or saying that the plan has no steps | `plan-findings` | 1 |
 | A step before landing was reopened, by the check of closed steps or by the user, in a run given `--after-landing` | stops, naming the step, with the command to resume without the flag | `before-landing` | 1 |
 | The plan was parked during the run (RUN-2) | stops at the next write or at the attempt's end, whichever is first, closes nothing, and prints the park's reason | `parked` | 0 |
 | The user withdrew the approval with `unready` | stops before the next attempt or at the end of the current one, and closes nothing | `not-approved` | 0 |
-| Every step left is after-landing, and `--after-landing` was not given | ends, saying the plan is ready to land, with the command to run once the work has landed | `ready-to-land` | 0 |
+| Every step left is after-landing, `--after-landing` was not given, and the plan is ready to land (STA-6) | ends, saying the plan is ready to land, with the command to run once the work has landed | `ready-to-land` | 0 |
 | A step's gate passed and an ack is missing, or the step was already waiting for acks when the run reached it | pauses at the step, naming the acks and the command to run after they are given | `waiting-for-acks` | 0 |
 | The attempts have cost as much as `--max-cost` allows, and another attempt would start | stops before that attempt, printing the cost and the limit (RUN-17) | `cost-limit` | 0 |
 | The executor asked a question | pauses at the step, printing the question | `question` | 0 |
@@ -120,6 +121,9 @@ A run can resume on another day or another machine because the plan records
 which steps are closed, blocked or waiting for acks. The run log adds what the
 last attempt said and why it failed. If the log is missing, the step starts
 fresh.
+
+A run that ends on `plan-findings` exits 1, because a todo may be left that no
+step holds, and exit 0 would tell a script that the work is done.
 
 Pausing for the user exits 0 because the run did everything it could, as in a
 session (AGC-3). Blocked also exits 0, because it is a result the executor was

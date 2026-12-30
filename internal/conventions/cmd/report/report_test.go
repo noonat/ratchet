@@ -3,6 +3,7 @@ package main
 import (
 	"io"
 	"io/fs"
+	"os"
 	"path/filepath"
 	"strings"
 	"syscall"
@@ -57,6 +58,49 @@ func TestReport(t *testing.T) {
 			want: "failed\nwas running\nFAIL\tp\n",
 		},
 		{
+			name: "what follows a passed test's result is printed for a failed package",
+			in: []string{
+				`{"Action":"output","Package":"p","Test":"TestA","Output":"passed\n"}`,
+				`{"Action":"pass","Package":"p","Test":"TestA"}`,
+				`{"Action":"output","Package":"p","Test":"TestA","Output":"later\n"}`,
+				`{"Action":"output","Package":"p","Test":"TestC/d","Output":"    --- SKIP: TestC/d (0.00s)\n"}`,
+				`{"Action":"output","Package":"p","Test":"TestC/d","Output":"after the skip\n"}`,
+				`{"Action":"skip","Package":"p","Test":"TestC/d"}`,
+				`{"Action":"fail","Package":"p"}`,
+			},
+			want: "later\nafter the skip\n",
+		},
+		{
+			name: "a panic is printed though its test passed, with all that follows it",
+			in: []string{
+				`{"Action":"output","Package":"p","Test":"TestA","Output":"before\n"}`,
+				`{"Action":"output","Package":"p","Test":"TestA","Output":"panic: broken\n"}`,
+				`{"Action":"pass","Package":"p","Test":"TestA"}`,
+				`{"Action":"output","Package":"p","Test":"TestB","Output":"goroutine 1\n"}`,
+				`{"Action":"pass","Package":"p","Test":"TestB"}`,
+				`{"Action":"fail","Package":"p"}`,
+			},
+			want: "panic: broken\ngoroutine 1\n",
+		},
+		{
+			name: "a fatal error is printed though its test passed",
+			in: []string{
+				`{"Action":"output","Package":"p","Test":"TestA","Output":"fatal error: all goroutines are asleep\n"}`,
+				`{"Action":"pass","Package":"p","Test":"TestA"}`,
+				`{"Action":"fail","Package":"p"}`,
+			},
+			want: "fatal error: all goroutines are asleep\n",
+		},
+		{
+			name: "a passing package prints nothing that follows a result",
+			in: []string{
+				`{"Action":"pass","Package":"p","Test":"TestA"}`,
+				`{"Action":"output","Package":"p","Test":"TestA","Output":"panic: recovered and printed\n"}`,
+				`{"Action":"pass","Package":"p"}`,
+			},
+			want: "",
+		},
+		{
 			name: "compiler errors and other lines pass through",
 			in: []string{
 				`{"Action":"build-output","ImportPath":"p","Output":"a.go:1: broken\n"}`,
@@ -74,6 +118,35 @@ func TestReport(t *testing.T) {
 			}
 			if out.String() != tt.want {
 				t.Errorf("report printed %q, want %q", out.String(), tt.want)
+			}
+		})
+	}
+}
+
+// The samples are what go test -json wrote for packages that failed where the
+// report had only the tests that passed to show for it, with the paths of the
+// machine replaced.
+func TestReportShowsWhatIsCreditedToAPassedTest(t *testing.T) {
+	t.Parallel()
+
+	for _, name := range []string{"timeout", "goroutine-panic", "exit", "data-race"} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			in, err := os.Open(filepath.Join("testdata", name+".json"))
+			if err != nil {
+				t.Fatal(err)
+			}
+			t.Cleanup(func() { _ = in.Close() })
+			want, err := os.ReadFile(filepath.Join("testdata", name+".txt"))
+			if err != nil {
+				t.Fatal(err)
+			}
+			var out strings.Builder
+			if err := report(in, &out); err != nil {
+				t.Fatal(err)
+			}
+			if out.String() != string(want) {
+				t.Errorf("report printed %q, want %q", out.String(), want)
 			}
 		})
 	}

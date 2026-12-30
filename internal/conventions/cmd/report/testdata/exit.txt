@@ -1,0 +1,5 @@
+=== RUN   TestExits
+=== PAUSE TestExits
+=== CONT  TestExits
+about to exit
+FAIL	hidden	0.203s

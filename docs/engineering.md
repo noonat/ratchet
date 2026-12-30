@@ -205,6 +205,7 @@ holds, and is used through one Ratchet package that the rest of the code calls:
 | `github.com/urfave/cli/v3` | The command tree, with flags accepted after any command word (AGC-4) | `flag` stops reading flags at the first argument, and has no subcommands |
 | `github.com/cockroachdb/errors` | Wrapping errors with a stack taken where they enter (ENG-6) | `fmt.Errorf` keeps no stack |
 | `golang.org/x/term` | Telling a terminal from a pipe, for color and layout (AGC-12) | It has no terminal check |
+| `golang.org/x/text` | Putting titles and todo texts in Unicode NFC before they are hashed (ID-3) | It has no normalization |
 
 Test-only: `github.com/onsi/gomega`, for assertions that wait on a condition
 (ENG-11).
@@ -219,8 +220,9 @@ library.
 expected to read in full. When one Ratchet package wraps each module, replacing
 the module changes only that package.
 
-All five were checked against the Go module proxy on 2026-12-23, and each had a
-release within the year. `go.yaml.in/yaml/v3` is the YAML organization's
+The modules above `golang.org/x/text` were checked against the Go module proxy
+on 2026-12-23, and `golang.org/x/text` on 2026-12-27. Each had a release within
+the year. `go.yaml.in/yaml/v3` is the YAML organization's
 continuation of `gopkg.in/yaml.v3`, which has had no release since May 2022. The
 node behavior that ENG-5 works around was seen in the older module. The newer
 one keeps its code, so ENG-5 applies to it as written.
@@ -267,7 +269,8 @@ temporary index in GATE-8, and it behaves as the user sees in their own shell.
 Ratchet compares the keys of every mapping with the allowed set (FMT-2, FMT-9),
 reporting each bad key with its line in the plan file, and only then turns the
 nodes into values. A scalar that looks like a number is read as its text
-wherever the field is text, such as a `depends_on` entry or an ack name.
+wherever the field is text, such as a `depends_on` entry or an ack name, and so
+is any other scalar there, such as `true` or a date.
 
 **Reason.** A YAML decoder's strict mode, which rejects unknown fields, does not
 reach every level. In one Go YAML library, decoding a node inside a custom
@@ -566,7 +569,15 @@ the suite there.
 each git operation Ratchet uses, such as taking a fingerprint (GATE-8),
 reading `HEAD`, listing the paths that differ between two trees, and
 committing. A test scans every file that is not a test and fails if any other
-package starts git.
+package starts git. The scan reads the source, so it finds these forms alone:
+`git` or a path ending in `git`, written out or as a constant of the package in
+a list or call; a list element beginning `git `; and, in a list or call, a
+string after `-c`, or after short options ending in `c` such as `-lc`, in which
+`git` is a command word. That is `git` or a path to it at the start or after
+`;`, `&`, `|`, `(` or a newline, also behind `if`, `then`, `do`, `exec`, `!`,
+`{` and variable assignments. It does not see `git` behind any other word, such
+as `env` or `sudo`, or in quotes, and it does not see a command
+that the program builds as it runs, as with `fmt.Sprintf` or `strings.Join`.
 
 That package is tested against real git. Every other package that needs git
 is tested with a fake of the interface that keeps its state in memory:
@@ -772,20 +783,51 @@ commands, setup commands, podman, `eyeball`, `claude plugin` and executors.
 Each child:
 - starts in a new process group, with standard input from `/dev/null` unless
   the child reads a brief on it (RUN-9)
-- on a timeout or a cancel, gets `SIGTERM` sent to its whole group, then
-  `SIGKILL` 5 seconds later if any process in the group is still running.
+- on a timeout or a cancel, gets `SIGTERM` sent to its whole group, then `SIGKILL`
+  5 seconds later if any process in the group is still running. A process is
+  reported as left when a look for it that began 1 second after it was sent
+  `SIGKILL` still finds it, so the wait counts from the signal and not from when
+  the signal was due. A process first found later gets `SIGKILL` and its own
+  second, and the stop gives up 3 seconds after the first `SIGKILL`, so that one
+  that forks without end does not keep it going. The stop is one for the group,
+  the descendants found by the ID below, a child that has left its group, which
+  gets the same signals by its own ID, and reading what is left of the output. On
+  an idle machine it takes a little more than 5 seconds. A look for the
+  descendants reads every process, and on a loaded machine one can take seconds,
+  which adds to these times. Output is read while the stop runs. What is left to
+  read after it is waited for at most 1 second, and not later than 6 seconds after
+  the stop began. That limit holds though output keeps coming and the caller is
+  slow to take it, and output that is lost to it is reported as cut at the limit,
+  not as held open by a process. The limit does not cover a caller's `Write` that
+  never returns, because no writer is called after the run ends: such a caller
+  keeps the run from returning after the child was stopped. A cancel that arrives
+  while the descendants of an exited child are being stopped starts a stop of its
+  own, with the same limits.
+
+A child is waited for only after the last signal to its group. Until then its
+process ID, which is the group's ID, cannot be given to another process or
+group. A process is running while any of its threads is, also when its first
+thread has exited.
 
 A child's group is not always everything it started, because a child can put
 its own children in new sessions. So each child that can start others, an
 executor, a gate command or a setup command, gets an environment variable
-holding an ID unique to that child, which its descendants inherit. When the
-child exits, Ratchet finds every process still running whose environment holds
-that ID, by reading `/proc/<pid>/environ` on Linux, and stops them the same
-way, at once. The child's exit status stands. Processes started by other
-children, such as a gate running beside it (GATE-3) or another task's work in
-a program that imports Ratchet, hold other IDs and are left alone.
+holding an ID unique to that child, which its descendants inherit. The ID is in
+the variable's name, so a Ratchet that such a child runs adds a mark of its own
+and keeps the outer one. When the child exits, Ratchet finds every process
+still running whose environment holds that ID, by reading `/proc/<pid>/environ`
+on Linux, and stops them the same way, at once. The child's exit status stands.
+When it exited by itself, the processes signaled then are reported, and those
+that a timeout or a cancel stops are not listed. A process that was not stopped
+and still holds the child's output open 5 seconds later is reported as an
+error, because the output can be incomplete. The 5 seconds count only the time
+spent waiting for output, so a caller that takes its time over the output loses
+none, and a process that writes without end is given up on. Processes started
+by other children, such as a gate running beside it (GATE-3) or another task's
+work in a program that imports Ratchet, hold other IDs and are left alone.
 
-A descendant that clears its own environment escapes this. On macOS another
+A descendant that clears its own environment escapes this, and so does one whose
+environment Ratchet may not read, such as a setuid program's. On macOS another
 process's environment can be read through `sysctl` with `KERN_PROCARGS2`,
 which has not been tested for this, so until it is, Ratchet claims this
 cleanup on Linux only.
@@ -799,13 +841,42 @@ Git processes also:
 - time out after 60 seconds, except a commit, a fingerprint (GATE-8) and
   making a worktree, which take the repository's gate timeout (GATE-2),
   because a commit hook can run checks and a large tree takes time.
+- never run an askpass program, the user's configured one included
+- are not changed in what they answer by the user's configuration. Ratchet
+  reads output with `-z`, takes paths literally and overrides the settings that
+  GATE-8 lists. A commit keeps the user's hooks, signing, ignore rules and
+  language, because they are the user's rules for commits.
+
+A commit that was made is never reported as failed, since the caller would
+commit again. Ratchet looks for it in the history of `HEAD`, also when git was
+canceled or timed out, or a hook left a process behind, and then warns. The
+commit is the one in `HEAD`'s first parents that is on top of the `HEAD` from
+before, so after a hook that amends it, it is the amended one, and a commit that
+a hook made and undid does not count. A hook can also make a commit and keep it,
+so unless git exited 0 the reflog has to show it under this call, and it has to
+hold the named paths as they are on disk. When Ratchet cannot tell whether the
+commit was made, because it cannot read the repository, `HEAD` moved and nothing
+shows that this call moved it, or git exited 0 and `HEAD` is where it was, it
+says that. A read whose output was held is an error.
+
+A commit that is not made leaves every index entry as it was. Ratchet does not
+try a commit that would replace an entry that only has the intent to add,
+because git cannot put that entry back without its file.
+
+Ratchet never removes an `index.lock`, because it cannot tell whether another
+git process holds it. Git removes its own on `SIGTERM`. When one is left after a
+command that failed, the error names it.
 
 Ratchet removes, from the environment it was started with, every variable
 that git uses to choose a repository, as `git rev-parse --local-env-vars`
 lists them, such as `GIT_DIR` and `GIT_INDEX_FILE`. Git processes and gate
 commands get that environment, and Ratchet then sets its own where it needs
-one, such as the temporary index of a fingerprint. Otherwise a gate inherits
-Ratchet's environment. What an executor's environment holds is in
+one, such as the temporary index of a fingerprint. Ratchet holds that list, and
+a test fails when the installed git names a variable the list lacks. When
+`MAKELEVEL` is set, Ratchet runs under make, and it also removes `MAKEFLAGS`,
+`MFLAGS` and `MAKELEVEL` from a gate command's environment, so that a `make`
+gate does not take flags such as `-i` from the outer make and exit 0 though a
+check failed. Otherwise a gate inherits Ratchet's environment. What an executor's environment holds is in
 [runs-and-executors.md](runs-and-executors.md), RUN-9.
 
 The 5 and 60 seconds are judgments, not measurements.
@@ -840,7 +911,8 @@ optional lock cannot cause that.
 git sets `GIT_DIR` and `GIT_INDEX_FILE` for its hooks. If Ratchet's own git, or
 a gate's, inherited them, it would use the hook's repository and index instead
 of the intended ones. `git rev-parse --local-env-vars` is git's own list of
-those variables, so it stays correct when git adds one.
+those variables, so a test against it shows when git adds one. Asking git at
+each start was not chosen, because it would cost a process.
 
 **Acceptance.**
 - A canceled gate whose command ignores `SIGTERM` is gone within 6 seconds.
@@ -854,6 +926,12 @@ those variables, so it stays correct when git adds one.
   scope check runs, and the file is not edited.
 - Two gate commands run side by side in different directories. The first
   exits while the second still runs, and the second runs to its end.
+- On Linux, a command whose first thread has exited is stopped on a cancel.
+- A caller that takes longer than 5 seconds over a command's output loses none
+  of it.
+- A commit that was made is reported as made, though git was canceled or timed
+  out afterwards. When a hook removed what shows it, the outcome is reported as
+  not known.
 
 **Rejected.**
 - **Each package starting its own processes.** The rules above were learned one
@@ -888,7 +966,9 @@ nothing else. These are the packages:
 | `internal/claude`, `internal/local`, `internal/container` | The two executors, and the local executor's container |
 | `internal/eyeball` | The calls of EYE-4 |
 | `internal/git`, `internal/proc`, `internal/files` | Git (ENG-13), child processes (ENG-17), and locks and atomic writes (CON-1) |
+| `internal/git/gitfake` | The fake of the git interface (ENG-13), which only test files import |
 | `internal/markdown` | Markdown blocks from goldmark, and the YAML in front matter and fenced blocks as checked nodes (ENG-5) |
+| `internal/nfc` | Unicode NFC, from `golang.org/x/text` |
 | `internal/errors`, `internal/term` | The wrappers for `cockroachdb/errors` and `golang.org/x/term`. `internal/cli` wraps `urfave/cli` |
 | `internal/testutil`, `internal/conventions`, `internal/conventions/cmd/report`, `internal/conventions/cmd/accept` | Test setup and helpers (ENG-8), the tests of ENG-16, the program that prints the results of `make check`, and the program of `make accept` (ENG-19) |
 
@@ -908,14 +988,18 @@ one layer do not import each other. From the top, the layers are:
 10. `status`
 11. `plan`
 12. `api`
-13. `internal/git` and `internal/eyeball`
-14. `internal/proc`, `internal/files`, `internal/markdown` and `internal/term`
-15. `internal/errors`, which imports nothing from the module
+13. `internal/git/gitfake`
+14. `internal/git` and `internal/eyeball`
+15. `internal/proc`, `internal/files`, `internal/markdown`, `internal/nfc` and
+    `internal/term`
+16. `internal/errors`, which imports nothing from the module
 
 ENG-6 has every package wrap errors through `internal/errors`, and ENG-17 has
 `internal/git` start its processes through `internal/proc`, so the lowest
 packages take three layers. `internal/eyeball` also runs a program, so it is in
-`internal/git`'s layer. The executors implement an interface that `run` defines,
+`internal/git`'s layer. The fake is a layer above `internal/git`, whose types it
+implements, so the tests inside `internal/git` do not import it, and the
+contract tests are the fake's own. The executors implement an interface that `run` defines,
 so they import `run`, and `internal/cli` passes the chosen one in. A new package
 is added to the table and to a layer in the change that creates it.
 

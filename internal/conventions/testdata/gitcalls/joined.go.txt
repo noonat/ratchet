@@ -1,0 +1,5 @@
+//go:build live
+
+package engine
+
+var a = proc.Cmd{Args: []string{"-c", "git add " + name + " && true"}}

@@ -21,10 +21,11 @@ const modulePath = "github.com/noonat/ratchet"
 type goFile struct {
 	// name is the file's path in the tree, with slashes, and dir is its folder,
 	// "." for the root.
-	name, dir string
-	test      bool
-	set       *token.FileSet
-	ast       *ast.File
+	name string
+	dir  string
+	test bool
+	set  *token.FileSet
+	ast  *ast.File
 }
 
 // at returns the file and line of a node, for a failure message.

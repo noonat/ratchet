@@ -57,9 +57,22 @@ func TestRetryWhileBusy(t *testing.T) {
 		calls int
 		want  error
 	}{
-		{name: "busy twice", errs: []error{busy, busy, nil}, calls: 3},
-		{name: "another error", errs: []error{missing}, calls: 1, want: missing},
-		{name: "a nonzero exit", errs: []error{&exec.ExitError{}}, calls: 1},
+		{
+			name:  "busy twice",
+			errs:  []error{busy, busy, nil},
+			calls: 3,
+		},
+		{
+			name:  "another error",
+			errs:  []error{missing},
+			calls: 1,
+			want:  missing,
+		},
+		{
+			name:  "a nonzero exit",
+			errs:  []error{&exec.ExitError{}},
+			calls: 1,
+		},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {

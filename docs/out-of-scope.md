@@ -108,7 +108,8 @@ standard tool cover what a template would.
 **What a fingerprint cannot see.** Ignored files, the environment, installed
 tool versions and repositories the gate's commands do not run in are not part
 of a fingerprint (GATE-8). A pass reused across a change in any of them can be
-wrong. That cost is accepted, and documented where reuse is defined (GATE-7).
+wrong. That cost is accepted, and documented where the fingerprint is defined
+(GATE-8).
 `ratchet gate` runs a step's commands now, and records a fresh pass (GATE-6).
 
 **Editors, network filesystems and systems with no `flock`.** See

@@ -1,0 +1,27 @@
+{
+  "version": 1,
+  "workspace": {
+    "repos": { "web": "web", "api": "../api" },
+    "plans": ["plans", "/srv/plans"],
+    "logs": "logs",
+    "log_days": 0,
+    "name": "shop",
+    "commits": "agent",
+    "run": {
+      "attempts": 1,
+      "operations": 2,
+      "silence": "90s",
+      "repeat_warn": 3,
+      "repeat_stop": 4,
+      "transport_retries": 0,
+      "context": 5
+    },
+    "approval": "eyeball"
+  },
+  "repository": {
+    "setup": ["npm ci", "make gen"],
+    "timeout": "10m",
+    "image": "golang:1.26",
+    "network": true
+  }
+}

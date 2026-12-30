@@ -1,0 +1,10 @@
+package engine
+
+import _ "github.com/noonat/ratchet/internal/git"
+
+var a = errors.New("git is not installed")
+var b = filepath.Join(root, ".git")
+var c = []string{"github", "a git"}
+var d = []string{"-c", "core.x=git", "-c", "echo git", "-c", "github digit"}
+var e = []string{"echo", "cd x && git add ."}
+var f = []string{"-c", "echo then git", "--norc", "true; git", "-n", "true; git"}

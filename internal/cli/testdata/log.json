@@ -1,0 +1,139 @@
+{
+  "rows": [
+    {
+      "n": 1,
+      "step_title": "Query",
+      "at": "2026-03-01T10:00:00Z",
+      "event": "gate",
+      "by": "ratchet",
+      "step": "s-2725cf",
+      "title": "Query",
+      "before": {
+        "app": "t1"
+      },
+      "after": {
+        "app": "t1"
+      },
+      "run": "make check",
+      "repo": "app",
+      "dir": ".",
+      "exit": 0,
+      "ms": 1500
+    },
+    {
+      "n": 2,
+      "step_title": "Query",
+      "at": "2026-03-01T10:01:00Z",
+      "event": "close",
+      "by": "ratchet",
+      "step": "s-2725cf",
+      "title": "Query",
+      "trees": {
+        "app": "t1"
+      },
+      "relied": [
+        {
+          "run": "make check",
+          "repo": "app",
+          "dir": ".",
+          "step": "s-2725cf",
+          "at": "2026-03-01T10:00:00Z",
+          "reused": false
+        }
+      ],
+      "acks": []
+    },
+    {
+      "n": 3,
+      "step_title": "Stream",
+      "at": "2026-03-01T10:02:00Z",
+      "event": "gate",
+      "by": "ratchet",
+      "step": "s-183625",
+      "title": "Stream",
+      "before": {
+        "app": "t1"
+      },
+      "after": {
+        "app": "t1"
+      },
+      "run": "make lint",
+      "repo": "app",
+      "dir": ".",
+      "exit": 0,
+      "ms": 1500
+    },
+    {
+      "n": 4,
+      "step_title": "Stream",
+      "at": "2026-03-01T10:03:00Z",
+      "event": "checked",
+      "by": "ratchet",
+      "step": "s-183625",
+      "title": "Stream",
+      "trees": {
+        "app": "t1"
+      },
+      "relied": [
+        {
+          "run": "make check",
+          "repo": "app",
+          "dir": ".",
+          "step": "s-2725cf",
+          "at": "2026-03-01T10:00:00Z",
+          "reused": true
+        },
+        {
+          "run": "make lint",
+          "repo": "app",
+          "dir": ".",
+          "step": "s-183625",
+          "at": "2026-03-01T10:02:00Z",
+          "reused": false
+        }
+      ]
+    },
+    {
+      "n": 5,
+      "step_title": "Ship",
+      "at": "2026-03-01T10:04:00Z",
+      "event": "block",
+      "by": "agent",
+      "step": "s-4be22c",
+      "title": "Ship",
+      "reason": "no tag key"
+    },
+    {
+      "n": 6,
+      "step_title": "Ship",
+      "at": "2026-03-01T10:05:00Z",
+      "event": "skip",
+      "by": "user",
+      "step": "s-4be22c",
+      "title": "Ship",
+      "text": "Tag it",
+      "reason": "tags are automatic",
+      "todo": "t-c1cf30"
+    },
+    {
+      "n": 7,
+      "step_title": "Old step",
+      "at": "2026-03-01T10:06:00Z",
+      "event": "gate",
+      "by": "ratchet",
+      "step": "s-abcdef",
+      "title": "Old step",
+      "before": {
+        "app": "t1"
+      },
+      "after": {
+        "app": "t1"
+      },
+      "run": "make",
+      "repo": "app",
+      "dir": ".",
+      "exit": 1,
+      "ms": 0
+    }
+  ]
+}

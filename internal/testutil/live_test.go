@@ -82,11 +82,20 @@ func TestLiveCommandNeedsTheLiveTag(t *testing.T) {
 		t.Fatalf("building with the live tag: %v\n%s", err, out)
 	}
 	tests := []struct {
-		name, binary string
-		live         bool
+		name   string
+		binary string
+		live   bool
 	}{
-		{"this binary", os.Args[0], testutil.LiveBuild},
-		{"a binary with the tag", withTag, true},
+		{
+			name:   "this binary",
+			binary: os.Args[0],
+			live:   testutil.LiveBuild,
+		},
+		{
+			name:   "a binary with the tag",
+			binary: withTag,
+			live:   true,
+		},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {

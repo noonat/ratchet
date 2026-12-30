@@ -50,11 +50,31 @@ func TestEachStackStartsInTheCaller(t *testing.T) {
 		top     string
 		message string
 	}{
-		{name: "Wrap", err: wrapIt(cause), top: "wrapIt", message: "reading the plan: " + cause.Error()},
-		{name: "Wrapf", err: wrapfIt(cause), top: "wrapfIt", message: "reading plan 7: " + cause.Error()},
-		{name: "New", err: newOne(), top: "newOne", message: "no plan"},
+		{
+			name:    "Wrap",
+			err:     wrapIt(cause),
+			top:     "wrapIt",
+			message: "reading the plan: " + cause.Error(),
+		},
+		{
+			name:    "Wrapf",
+			err:     wrapfIt(cause),
+			top:     "wrapfIt",
+			message: "reading plan 7: " + cause.Error(),
+		},
+		{
+			name:    "New",
+			err:     newOne(),
+			top:     "newOne",
+			message: "no plan",
+		},
 		// Context added later moves neither the stack nor its top.
-		{name: "WithMessage", err: addContext(wrapIt(cause)), top: "wrapIt", message: "listing: reading the plan: " + cause.Error()},
+		{
+			name:    "WithMessage",
+			err:     addContext(wrapIt(cause)),
+			top:     "wrapIt",
+			message: "listing: reading the plan: " + cause.Error(),
+		},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -84,10 +104,26 @@ func TestTextComesThroughUnchanged(t *testing.T) {
 		err  error
 		want string
 	}{
-		{name: "New", err: errors.New(text), want: text},
-		{name: "Wrap", err: errors.Wrap(cause, text), want: text + ": open " + text + ": file does not exist"},
-		{name: "Wrapf", err: errors.Wrapf(cause, "%s", text), want: text + ": open " + text + ": file does not exist"},
-		{name: "WithMessage", err: errors.WithMessage(errors.New(text), text), want: text + ": " + text},
+		{
+			name: "New",
+			err:  errors.New(text),
+			want: text,
+		},
+		{
+			name: "Wrap",
+			err:  errors.Wrap(cause, text),
+			want: text + ": open " + text + ": file does not exist",
+		},
+		{
+			name: "Wrapf",
+			err:  errors.Wrapf(cause, "%s", text),
+			want: text + ": open " + text + ": file does not exist",
+		},
+		{
+			name: "WithMessage",
+			err:  errors.WithMessage(errors.New(text), text),
+			want: text + ": " + text,
+		},
 	} {
 		if got := tt.err.Error(); got != tt.want {
 			t.Errorf("%s: message %q, want %q", tt.name, got, tt.want)

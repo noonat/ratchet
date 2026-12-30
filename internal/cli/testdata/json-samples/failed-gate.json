@@ -1,0 +1,1 @@
+{"workspace":"/tmp/json-samples/w/ratchet.json","step":"s-7ad7ca","passed":false,"gates":[{"command":". ../hook","repo":"app","dir":".","outcome":"failed","exit":1,"seconds":0.011490352,"at":"2026-12-29T19:27:20Z"}],"error":{"code":"gate-failed","message":"the gate of the step \"Build\" failed","fix":["ratchet gate s-7ad7ca"],"items":[{"title":". ../hook (app, .)"}]}}

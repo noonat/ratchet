@@ -1,0 +1,5 @@
+{
+  "version": 1,
+  "workspace": { "repos": { "app": "." }, "plans": ["../specs/app"] },
+  "repository": { "setup": ["npm ci"], "timeout": "30m" }
+}

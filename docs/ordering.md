@@ -91,11 +91,11 @@ acks: every ack would become a review that comes after the work built on it.
 **Requirement.** `ratchet start --out-of-order` starts a todo that ORD-1 or
 ORD-9 would refuse. Ratchet appends a row naming who started it, the todo, and
 every step or plan it was started ahead of. Listings show that row against the
-step until the skipped step closes or the skipped plan is ready to land. A user or
-an agent in a session can pass the flag. In a run nobody can: Ratchet's loop
-never passes it, and Ratchet refuses the flag for any todo in a plan that a
-run currently holds, whoever calls it. A Claude Code executor's permission
-settings also deny it, as they deny the ack verb.
+step until the skipped step closes or the skipped plan meets the dependency
+(ORD-9). A user or an agent in a session can pass the flag. In a run nobody
+can: Ratchet's loop never passes it, and Ratchet refuses the flag for any todo
+in a plan that a run currently holds, whoever calls it. A Claude Code
+executor's permission settings also deny it, as they deny the ack verb.
 
 No refusal, hint or other output names the flag. `ratchet doc` documents it,
 as a step a user decides on.
@@ -171,7 +171,8 @@ giving `--after-landing` (RUN-1). Without it, a run ends before the first
 after-landing step.
 
 Ratchet reports, as part of each plan's status, whether every step above the
-first after-landing step is closed (see [status.md](status.md)). A tool that
+first after-landing step is closed and no finding takes that back (ORD-9, and
+see [status.md](status.md)). A tool that
 merges reads that to decide whether the plan's work is ready to merge.
 
 **Reason.** Some proof can exist only after a merge, such as a service restarted
@@ -274,10 +275,32 @@ front matter writes keep comments (FMT-12).
 **Requirement.** A dependency is met when the plan it names is ready to land:
 every step above its first after-landing step is closed (ORD-6). For a plan
 with no after-landing steps, that is every step. A plan whose first step is
-after-landing has no work before landing, so it meets a dependency only when
-it is finished. A plan with no steps never meets a dependency, and neither
-does a parked plan (see [status.md](status.md)). A plan with any dependency not met is waiting, and
-starting any of its todos is refused.
+after-landing has no work before landing, so it meets a dependency only when it
+is finished. A plan with no steps never meets a dependency, and neither does a
+parked plan (see [status.md](status.md)) or a plan that cannot be read. A plan
+with any dependency not met is waiting, and starting any of its todos is
+refused.
+
+A plan also meets no dependency, and is not ready to land, while it has one of
+these findings about its own content (AGC-22), because its steps or todos
+cannot then be relied on: `unreadable-plan`, `bad-row`, `unreadable-block`,
+`block-outside-step`, `unknown-mark`, `skip-missing`, `after-landing-order` or
+`open-in-closed-step`. With `unreadable-block`, `block-outside-step` or
+`unknown-mark`, a step or a todo may be missing from the plan's counts, so it
+is not finished either. A fence that is closed too late, for one, takes in the
+todos above its closing line. With `open-in-closed-step` it is not finished,
+because a todo of it is visibly open. The step stays closed (STA-4). A mistyped
+heading, such as `##Two`, leaves a step's todos in the closed step above it.
+`after-landing-order` stops counting once every step is closed. The refusal
+names the finding.
+
+A plan's dependency on itself is never met (ORD-12). An entry whose ID two
+files have (ID-2) is not met, because which of them it means cannot be known.
+When front matter does not parse, or is not closed, and holds exactly one
+top-level `plan:` line with a plan ID, that ID finds the plan among the others
+and is used for nothing else, so a plan that depends on it waits on a plan that
+cannot be read, and a copy of it is still reported. Without such a line, a
+dependency on that plan is unknown.
 
 An entry that names no plan in the scope is not met. The refusal says which
 scope was searched (DIS-1) and that a wider scope may find it.
@@ -348,8 +371,8 @@ makes its plan waiting.
 
 **Reason.** Blocked is a worker's report that it cannot continue, with a reason
 a user must read. Waiting is a fact Ratchet computes, and it ends without any
-action when the dependency is ready to land. If both looked the same, a user
-would look for reasons that do not exist.
+action when the dependency is met. If both looked the same, a user would look
+for reasons that do not exist.
 
 **Acceptance.** A plan waiting on another and a plan with a blocked step show
 two different states in listing and JSON.
@@ -374,11 +397,16 @@ at the line of the `depends_on` entry:
 - an entry that names no plan in the scope
 - a plan listed in its own `depends_on`
 - an entry listed twice
-- a cycle, with every plan in it named in order.
+- a cycle, with every plan in it named in order. Each entry that is in a cycle
+  is reported, with the shortest cycle through it, so two cycles that share a
+  plan are both named, and a plan that only leads into a cycle is not part of
+  it. No cycle runs through a plan ID that two files have.
 
-**Reason.** A cycle or a self-entry can never be met, so it would hold its plans
-forever and nothing would say why. A repeated entry does not affect the rule,
-but it is usually an edit that meant to name a different plan.
+**Reason.** A self-entry is never met, so it would hold its plan forever and
+nothing would say why. A cycle is reported and refuses a ready mark, because
+none of its plans can start before another one of them is done. A repeated
+entry does not affect the rule, but it is usually an edit that meant to name a
+different plan.
 
 **Acceptance.** Fixtures with each case report it at the right line. A cycle
 of three plans names all three in the order the `depends_on` entries lead.
@@ -508,7 +536,8 @@ one of the four levels, or removes it. It follows CON-1 and FMT-12:
 
 It appends no row, and works on a plan in any state, including one that a run
 holds (RUN-15). It refuses a plan whose front matter has an error, and one with
-no `plan` key.
+no `plan` key. It also refuses a change that it cannot make by lines, such as
+removing a value that is written below its key (FMT-12).
 
 There is no command for it.
 

@@ -1,0 +1,63 @@
+{
+  "open": 2,
+  "hidden": {
+    "finished": 0,
+    "parked": 0
+  },
+  "in_progress": [
+    {
+      "plan": "b.md",
+      "step": "s-6e64f8",
+      "step_title": "Step 1",
+      "todo": "t-d8fb7c",
+      "text": "Todo 1"
+    }
+  ],
+  "plans": [
+    {
+      "path": "a.md",
+      "id": "p-11111111",
+      "title": "Export",
+      "priority": "P1",
+      "group": "billing",
+      "approval": "draft",
+      "work": "started",
+      "step_counts": {
+        "closed": 1,
+        "total": 4
+      },
+      "waiting_on": [],
+      "ready_to_land": false,
+      "warnings": [],
+      "blocked": 1,
+      "started_ahead": 0,
+      "detached": 1
+    },
+    {
+      "path": "b.md",
+      "id": "p-22222222",
+      "title": "B",
+      "approval": "draft",
+      "work": "started",
+      "step_counts": {
+        "closed": 0,
+        "total": 1
+      },
+      "waiting_on": [
+        {
+          "entry": "p-11111111",
+          "met": false,
+          "id": "p-11111111",
+          "title": "Export",
+          "closed": 1,
+          "before_landing": 3
+        }
+      ],
+      "ready_to_land": false,
+      "warnings": [],
+      "blocked": 0,
+      "started_ahead": 0,
+      "detached": 0
+    }
+  ]
+}

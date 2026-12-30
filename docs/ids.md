@@ -21,6 +21,29 @@ makes an existing file a plan, which adds the `ratchet` and `plan` keys. Every
 other command, given a file that is not a plan, refuses and prints that
 command.
 
+That command is `ratchet plan init <path>`:
+- A file that does not exist is created with the two keys, and with `--title`
+  the heading `# <title>` below them. Its name has to end in `.md`, because a
+  folder search reads no other (DIS-2), and its folder has to exist. A title
+  that ends in `#` is escaped where CommonMark would read it as the closing of
+  the heading.
+- A file that exists gets the two keys and no other change, so `--title` is
+  refused. A link is followed to its target (CON-1), and a link to nothing is
+  refused.
+- A file that is moved or removed while the command waits for the lock is
+  refused, and nothing is written (CON-5).
+- A `ratchet.json`, and the file given to `--workspace`, are refused: the keys
+  would break the settings.
+- A new plan's ID is one that no plan of the scope has, plans that cannot be
+  read included.
+- The command runs without a scope (DIS-1). When the list command of the same
+  scope flags will not show the plan, the output gives every reason that
+  applies, and what to do about each: there is no scope, the file is outside
+  it, it is under a folder whose name starts with `.`, or its name does not end
+  in `.md`.
+- A file that would not be a readable plan with the keys is refused as
+  `unreadable-plan`, with the lines counted as the file has them.
+
 **Reason.** Ratchet is meant to be used by other tools, and a tool that stores a
 plan's ID as a key breaks when that ID changes. The ID should therefore change
 only when someone means to change it. A random value written into the file is
@@ -58,6 +81,13 @@ are listed with an error naming the other, and neither can be worked. The error
 says how to give the copy a new ID: delete its `plan` key and its `Record`
 section, which belong to the original, set every checkbox back to `[ ]`, and run
 `ratchet plan init` on it.
+
+A plan that a command is given from outside the listing is not one of its two
+files. The plan of `--plan`, and a file given to `ratchet check` that the scope
+does not hold, take the place of the scope's plans with the same ID, because it
+is likely the same plan in another checkout (DIS-3, AGC-22). Two files of the
+scope with one ID are still refused, and reported when either of them is given,
+and so are two given files.
 
 **Reason.** The usual cause is a plan copied as a starting point for another.
 The copy keeps the original's ID, so the step IDs of the two plans collide and
@@ -167,7 +197,10 @@ could use it to give a close to a step that never passed its gates.
 **Requirement.** When no item has the given ID, the error says IDs change when
 text is edited and prints the exact list command to run, with the same scope and
 flags. A step ID given where a todo ID is expected, or the reverse, is an error
-that names both kinds.
+that names both kinds. Where one plan can be told, the command lists that plan,
+since the overview shows only the IDs of todos in progress: the plan of a
+`p-xxxxxxxx:` prefix, the only plan with an item of the wrong kind, or the only
+plan of the scope.
 
 **Reason.** The usual cause of a missed ID is an edit, not a typo, and an agent
 follows a printed command far more reliably than a description of one. The

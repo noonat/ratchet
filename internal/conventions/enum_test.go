@@ -13,10 +13,16 @@ import (
 // enumConstant is one constant of a package, and the syntax that gives it a
 // type.
 type enumConstant struct {
-	name, at string
+	name string
+	at   string
+	// blockDoc locates a comment on the const block itself.
+	blockDoc string
+	// needsDoc marks variants missing an individual comment.
+	needsDoc bool
 	// declared is the type of the declaration, and nil when the value gives the
 	// type or there is none.
-	declared, value ast.Expr
+	declared ast.Expr
+	value    ast.Expr
 }
 
 // enumPackage is what one package declares. A folder can hold a package and its
@@ -79,6 +85,10 @@ func (p *enumPackage) typeOfValue(value ast.Expr, seen map[string]bool) string {
 // add records the constants of one const declaration. A line with neither a type
 // nor a value repeats those of the line above, as in a list that uses iota.
 func (p *enumPackage) add(f goFile, decl *ast.GenDecl) {
+	var blockDoc string
+	if reviewStyle(f) && decl.Lparen.IsValid() && decl.Doc.Text() != "" {
+		blockDoc = f.at(decl.Doc)
+	}
 	var above *ast.ValueSpec
 	for _, spec := range decl.Specs {
 		spec, ok := spec.(*ast.ValueSpec)
@@ -92,7 +102,13 @@ func (p *enumPackage) add(f goFile, decl *ast.GenDecl) {
 			if name.Name == "_" || above == nil {
 				continue
 			}
-			c := enumConstant{name: name.Name, at: f.at(name), declared: above.Type}
+			c := enumConstant{
+				name:     name.Name,
+				at:       f.at(name),
+				blockDoc: blockDoc,
+				needsDoc: f.name == "plan/row.go" && !strings.HasPrefix(spec.Doc.Text(), name.Name+" "),
+				declared: above.Type,
+			}
 			if i < len(above.Values) {
 				c.value = above.Values[i]
 			}
@@ -117,9 +133,9 @@ func startsWithType(constant, typeName string) bool {
 	return ok && !unicode.IsLower(next)
 }
 
-// enumFaults returns each constant of an enumeration whose name does not start
-// with the type's name, and the number of enumerations found. An enumeration is
-// two or more constants that one package declares with one type that it defines.
+// enumFaults returns naming and documentation faults and the number of
+// enumerations found. An enumeration is two or more constants that one package
+// declares with one type that it defines.
 func enumFaults(t *testing.T, tree string) (faults []string, enums int) {
 	t.Helper()
 	packages := map[string]*enumPackage{}
@@ -147,6 +163,7 @@ func enumFaults(t *testing.T, tree string) (faults []string, enums int) {
 			return true
 		})
 	}
+	documentedBlocks := map[string]struct{}{}
 	for _, p := range packages {
 		byType := map[string][]enumConstant{}
 		for _, c := range p.constants {
@@ -168,14 +185,23 @@ func enumFaults(t *testing.T, tree string) (faults []string, enums int) {
 				if !startsWithType(c.name, typeName) {
 					faults = append(faults, c.at+": "+c.name+" is a constant of "+typeName+", so its name starts with that")
 				}
+				if c.needsDoc {
+					faults = append(faults, c.at+": document "+c.name+" in its own comment")
+				}
+				if c.blockDoc != "" {
+					documentedBlocks[c.blockDoc] = struct{}{}
+				}
 			}
 		}
+	}
+	for at := range documentedBlocks {
+		faults = append(faults, at+": move the enum documentation to its type")
 	}
 	slices.Sort(faults)
 	return faults, enums
 }
 
-func TestEnumerationConstantsStartWithTheirType(t *testing.T) {
+func TestEnumerationsFollowConventions(t *testing.T) {
 	t.Parallel()
 
 	faults, enums := enumFaults(t, root)

@@ -1,0 +1,1 @@
+{"results":[{"id":"s-93b7b2","ok":true,"kind":"step","plan":"a.md","before":{"status":"waiting-for-acks"},"after":{"status":"waiting-for-acks"},"notes":["waiting for these acks from a user: reviewed"],"close":{"gates":[],"acks":{"declared":["reviewed"],"given":[]},"status":"waiting-for-acks"}}]}

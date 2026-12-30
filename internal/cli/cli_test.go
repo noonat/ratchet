@@ -15,8 +15,6 @@ import (
 	"github.com/noonat/ratchet/internal/testutil"
 )
 
-const helpText = "usage: ratchet --version\n       ratchet --help\n"
-
 // refused is what a usage mistake prints as text.
 func refused(message string) string {
 	return "ratchet: " + message + "\nfix: ratchet --help\n"
@@ -35,17 +33,45 @@ func TestRun(t *testing.T) {
 	t.Parallel()
 
 	tests := []struct {
-		name           string
-		args           []string
-		code           int
-		stdout, stderr string
+		name   string
+		args   []string
+		code   int
+		stdout string
+		stderr string
 	}{
-		{name: "version", args: []string{"--version"}, stdout: "ratchet " + builtVersion() + "\n"},
-		{name: "help", args: []string{"--help"}, stdout: helpText},
-		{name: "no arguments", code: 2, stderr: refused("no command was given")},
-		{name: "unknown command", args: []string{"lst"}, code: 2, stderr: refused(`unknown command "lst"`)},
-		{name: "unknown flag", args: []string{"--bogus"}, code: 2, stderr: refused(`unknown flag "--bogus"`)},
-		{name: "extra argument", args: []string{"--version", "x"}, code: 2, stderr: refused(`unexpected argument "x" with --version`)},
+		{
+			name:   "version",
+			args:   []string{"--version"},
+			stdout: "ratchet " + builtVersion() + "\n",
+		},
+		{
+			name:   "help",
+			args:   []string{"--help"},
+			stdout: help(""),
+		},
+		{
+			name:   "no arguments",
+			code:   2,
+			stderr: refused("no command was given"),
+		},
+		{
+			name:   "unknown command",
+			args:   []string{"lst"},
+			code:   2,
+			stderr: refused(`unknown command "lst"`),
+		},
+		{
+			name:   "unknown flag",
+			args:   []string{"--bogus"},
+			code:   2,
+			stderr: refused(`unknown flag "--bogus"`),
+		},
+		{
+			name:   "extra argument",
+			args:   []string{"--version", "x"},
+			code:   2,
+			stderr: refused(`unexpected argument "x" with --version`),
+		},
 		{
 			name:   "unknown command with --json",
 			args:   []string{"lst", "--json"},
@@ -96,8 +122,30 @@ func TestRunFailsWhenTheOutputCannotBeWritten(t *testing.T) {
 	// The stack starts where the error entered Ratchet.
 	stderr.Reset()
 	Run(Process{Args: []string{"--version"}, Stdout: fullDisk{}, Stderr: &stderr, Env: []string{"RATCHET_DEBUG=1"}})
-	if got := topFrame(t, stderr.String()); got != "github.com/noonat/ratchet/internal/cli.run" {
-		t.Errorf("the stack starts at %s, want cli.run:\n%s", got, stderr.String())
+	if got := topFrame(t, stderr.String()); got != "github.com/noonat/ratchet/internal/cli.write" {
+		t.Errorf("the stack starts at %s, want cli.write:\n%s", got, stderr.String())
+	}
+}
+
+// closedPipe fails every write, as a pipe with no reader does.
+type closedPipe struct{}
+
+func (closedPipe) Write([]byte) (int, error) { return 0, syscall.EPIPE }
+
+func TestAViewThatCannotBeWritten(t *testing.T) {
+	t.Parallel()
+
+	root := tree(t, map[string]string{"a.md": front("1") + "# A\n\n" + steps(" ")})
+	for _, args := range [][]string{{"list"}, {"list", "--json"}, {"log", "a"}, {"list", "a"}, {"nope", "--json"}} {
+		var stderr strings.Builder
+		args := append(args, "--dir", ".")
+		if code := Run(Process{Args: args, Stdout: closedPipe{}, Stderr: &stderr, Dir: root}); code == 0 || stderr.Len() > 0 {
+			t.Errorf("%q: a closed pipe gave %d and %q", args, code, stderr.String())
+		}
+		if code := Run(Process{Args: args, Stdout: fullDisk{}, Stderr: &stderr, Dir: root}); code == 0 ||
+			!strings.Contains(stderr.String(), "no space left on device") {
+			t.Errorf("%q: a full disk gave %d and %q", args, code, stderr.String())
+		}
 	}
 }
 
@@ -171,47 +219,94 @@ func TestFinish(t *testing.T) {
 		Code:    "open-todos",
 		Message: "the step has open todos",
 		Fix:     []string{"ratchet start s-1", "ratchet done s-1 -m <reason>"},
-		Items:   []api.Item{{ID: "t-1", Title: "first", Path: "plan.md", Count: &zero}, {Title: "second"}},
-		Path:    "plans/a.md",
-		Line:    12,
-		Change:  "{\n  \"logs\": \"x\"\n}\n",
+		Items: []api.Item{{
+			ID:    "t-1",
+			Title: "first",
+			Path:  "plan.md",
+			Count: &zero,
+		}, {
+			Title: "second",
+		}},
+		Path:   "plans/a.md",
+		Line:   12,
+		Change: "{\n  \"logs\": \"x\"\n}\n",
 	}
 	fullText := "ratchet: plans/a.md:12: the step has open todos\n" +
 		"  t-1  first  plan.md  (0)\n" +
 		"  second\n" +
-		"change to commit:\n{\n  \"logs\": \"x\"\n}\n" +
+		"change to commit:\n  {\n    \"logs\": \"x\"\n  }\n" +
 		"fix: ratchet start s-1\n" +
 		"fix: ratchet done s-1 -m <reason>\n"
 	warnings := []error{errors.New("left /tmp/a behind"), errors.New("left /tmp/b behind")}
 	warned := "warning: left /tmp/a behind\nwarning: left /tmp/b behind\n"
 
 	tests := []struct {
-		name           string
-		json           bool
-		warnings       []error
-		err            error
-		code           int
-		stdout, stderr string
+		name     string
+		json     bool
+		warnings []error
+		err      error
+		code     int
+		stdout   string
+		stderr   string
 	}{
-		{name: "nothing"},
-		{name: "warnings", warnings: warnings, stderr: warned},
-		{name: "warnings with --json", json: true, warnings: warnings, stderr: warned},
-		{name: "a refusal as text", err: full, code: 1, stderr: fullText},
-		{name: "a wrapped refusal", err: errors.WithMessage(full, "closing"), code: 1, stderr: fullText},
 		{
-			name: "a refusal with a path and no line",
-			err:  &api.Refusal{Code: "no-such-path", Message: "m", Path: "p"},
-			code: 1, stderr: "ratchet: p: m\n",
+			name: "nothing",
 		},
 		{
-			name: "a refusal as JSON, after warnings", json: true, warnings: warnings, err: full, code: 1, stderr: warned,
+			name:     "warnings",
+			warnings: warnings,
+			stderr:   warned,
+		},
+		{
+			name:     "warnings with --json",
+			json:     true,
+			warnings: warnings,
+			stderr:   warned,
+		},
+		{
+			name:   "a refusal as text",
+			err:    full,
+			code:   1,
+			stderr: fullText,
+		},
+		{
+			name:   "a wrapped refusal",
+			err:    errors.WithMessage(full, "closing"),
+			code:   1,
+			stderr: fullText,
+		},
+		{
+			name:   "a refusal with a path and no line",
+			err:    &api.Refusal{Code: "no-such-path", Message: "m", Path: "p"},
+			code:   1,
+			stderr: "ratchet: p: m\n",
+		},
+		{
+			name:     "a refusal as JSON, after warnings",
+			json:     true,
+			warnings: warnings,
+			err:      full,
+			code:     1,
+			stderr:   warned,
 			stdout: `{"error":{"code":"open-todos","message":"the step has open todos",` +
 				`"fix":["ratchet start s-1","ratchet done s-1 -m <reason>"],` +
 				`"items":[{"id":"t-1","title":"first","path":"plan.md","count":0},{"title":"second"}],` +
 				`"path":"plans/a.md","line":12,"change":"{\n  \"logs\": \"x\"\n}\n"}}` + "\n",
 		},
-		{name: "an error that is no refusal, with --json", json: true, err: errors.New("broke"), code: 1, stderr: "ratchet: broke\n"},
-		{name: "an error after warnings", warnings: warnings, err: errors.New("broke"), code: 1, stderr: warned + "ratchet: broke\n"},
+		{
+			name:   "an error that is no refusal, with --json",
+			json:   true,
+			err:    errors.New("broke"),
+			code:   1,
+			stderr: "ratchet: broke\n",
+		},
+		{
+			name:     "an error after warnings",
+			warnings: warnings,
+			err:      errors.New("broke"),
+			code:     1,
+			stderr:   warned + "ratchet: broke\n",
+		},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -238,23 +333,46 @@ func TestDebugPrintsEachMessageOnce(t *testing.T) {
 		message string
 		// detail says that %+v has more than the message, and stack that the
 		// more includes a stack.
-		detail, stack bool
+		detail bool
+		stack  bool
 	}{
 		{
-			name: "a cause of two lines", err: errors.Wrap(gitFailed, "git status"),
-			message: "git status: fatal: not a repo\nhint: run it elsewhere", detail: true, stack: true,
+			name:    "a cause of two lines",
+			err:     errors.Wrap(gitFailed, "git status"),
+			message: "git status: fatal: not a repo\nhint: run it elsewhere",
+			detail:  true,
+			stack:   true,
 		},
 		{
-			name: "a line that starts with (1)", err: errors.Wrap(numbered, "asking"),
-			message: "asking: two choices:\n(1) stop", detail: true, stack: true,
+			name:    "a line that starts with (1)",
+			err:     errors.Wrap(numbered, "asking"),
+			message: "asking: two choices:\n(1) stop",
+			detail:  true,
+			stack:   true,
 		},
 		{
-			name: "text that %+v would change", err: errors.Wrap(marked, "reading"),
-			message: "reading: open ‹draft›: file does not exist", detail: true, stack: true,
+			name:    "text that %+v would change",
+			err:     errors.Wrap(marked, "reading"),
+			message: "reading: open ‹draft›: file does not exist",
+			detail:  true,
+			stack:   true,
 		},
-		{name: "context and no stack", err: errors.WithMessage(numbered, "asking"), message: "asking: two choices:\n(1) stop", detail: true},
-		{name: "no stack", err: gitFailed, message: "fatal: not a repo\nhint: run it elsewhere"},
-		{name: "no stack and a line that starts with (1)", err: numbered, message: "two choices:\n(1) stop"},
+		{
+			name:    "context and no stack",
+			err:     errors.WithMessage(numbered, "asking"),
+			message: "asking: two choices:\n(1) stop",
+			detail:  true,
+		},
+		{
+			name:    "no stack",
+			err:     gitFailed,
+			message: "fatal: not a repo\nhint: run it elsewhere",
+		},
+		{
+			name:    "no stack and a line that starts with (1)",
+			err:     numbered,
+			message: "two choices:\n(1) stop",
+		},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -305,9 +423,22 @@ func TestVersionOf(t *testing.T) {
 		ok   bool
 		want string
 	}{
-		{name: "no build information", want: "(devel)"},
-		{name: "empty version", info: &debug.BuildInfo{}, ok: true, want: "(devel)"},
-		{name: "version", info: &debug.BuildInfo{Main: debug.Module{Version: "v1.2.3"}}, ok: true, want: "v1.2.3"},
+		{
+			name: "no build information",
+			want: "(devel)",
+		},
+		{
+			name: "empty version",
+			info: &debug.BuildInfo{},
+			ok:   true,
+			want: "(devel)",
+		},
+		{
+			name: "version",
+			info: &debug.BuildInfo{Main: debug.Module{Version: "v1.2.3"}},
+			ok:   true,
+			want: "v1.2.3",
+		},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {

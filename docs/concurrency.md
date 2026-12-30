@@ -19,17 +19,50 @@ written in one sequence:
 1. resolve the path through symbolic links, so a link stays a link and its
    target is what changes
 2. lock the directory that holds the file with `flock`, exclusively, waiting
-   at most 5 seconds before failing with the directory's path in the error
+   at most 5 seconds before failing with the directory's path and the time
+   waited in the error
 3. read the file
 4. make the change in memory
 5. write the result to a new temporary file beside the original, with the
-   original's permissions, and flush it to disk
+   original's permissions and, on Linux, its access list, and flush it to disk
 6. rename the temporary file over the original, and flush the directory, so
    the rename itself survives a power loss
 7. release the lock.
 
 If the change fails at step 4, nothing is written and no temporary file is
-left. Readers take no lock.
+left. Readers take no lock. A change that returns the bytes it read writes
+nothing, so the file keeps its inode and its modification time. On Linux without
+`/proc`, an existing file is refused before its change is made.
+
+A write also keeps these rules:
+- The path is resolved again once the lock is held. If it now leads to another
+  folder, Ratchet locks that one instead, and every later operation goes
+  through the locked folder, not through its path.
+- Just before the rename, Ratchet checks that the path still leads to the same
+  folder and name, and that the file has the bytes, mode, owner, group, number
+  of hard links and access list that were read. If not, another program changed
+  it without the lock, and Ratchet starts over from step 1. It does the same
+  when the file is removed or replaced while the change is made. After 3 tries
+  it gives up and writes nothing.
+- The new file keeps the original's owner and group. Where Ratchet cannot give
+  them to it, the write is refused.
+- On Linux the new file also keeps the original's POSIX access list, the
+  attribute `system.posix_acl_access`. A new file in a folder with a default
+  list gets that list, and Ratchet removes it when the original has none. When
+  the list cannot be read, set or removed, the write is refused. A file system
+  that keeps no lists has none to copy. Ratchet reaches the attribute through
+  `/proc/self/fd`, so without `/proc` every write of an existing file is
+  refused, one that would change nothing too, and the error names `/proc`.
+- A write that would change the file is refused when the file is not a regular
+  file, is marked read-only, cannot be opened for writing, or has more than one
+  hard link. So is one whose change returns no content, for a file that has
+  some or for one to be created, because no plan is empty.
+- A symbolic link that leads to no file counts as a missing file. No write
+  creates its target (CON-5).
+- A wait for the lock ends at a cancel as well as at the limit, and a write
+  canceled before its rename writes nothing.
+- If the folder cannot be flushed after the rename, the write fails and says
+  that the file was changed and that a power loss may undo the change.
 
 **Reason.** Without the lock, two processes can each read the file, change a
 different line, and write the file back, and the second write erases the first.
@@ -48,9 +81,37 @@ The temporary file has a name that no other writer uses (CON-7). In one tool,
 the only atomic write used the file's name plus a fixed suffix, so two writers
 at once shared one temporary file.
 
-The lock covers only file reads and writes, which take milliseconds. The
-5-second wait is reached only when something is wrong, such as a process stopped
-while it held the lock.
+A wait tries the lock every 5 ms. Every waiter wakes at each try, so a shorter
+interval takes the CPU from the writer that holds the lock: at 1 ms, each of 40
+writers on 4 loaded CPUs tried 2,400 to 3,100 times, and each held the lock for
+up to 1.6 times as long as at 10 ms. An interval that grows to 10 ms left the
+lock idle between writers on a quiet machine, and the longest of 40 writes took
+380 ms instead of 200. At 5 ms it took what it did at 1 ms. No interval makes
+the wait fair. `flock` keeps no queue, and a writer that releases the lock can
+take it again before any waiter's next try: with 8 writers in a loop and each
+change taking 10 ms, 17 or 18 of 2,720 writes reached the limit at 1 ms, at 5 ms
+and with the growing interval.
+
+The lock covers only file reads, the change and the write, which take
+milliseconds: 26 ms for a mark on a plan of 118 KB, with 500 todos and
+1,000 rows. 40 processes that each marked a todo of such a plan at once took up
+to 1.9 seconds each, measured with Go 1.26.8 on a Ryzen 7 PRO 8845HS and tmpfs,
+where a flush costs almost nothing. On an encrypted btrfs volume, 40 processes
+on a plan of 50 KB with 500 todos and no rows took up to 0.42 seconds each, and
+up to 0.36 seconds on tmpfs in the same runs, so the flushes added little there.
+A slower disk was not measured.
+
+The 5-second wait is reached when something is wrong, such as a process stopped
+while it held the lock, by steady heavy writing to one folder, or by one burst
+of many writers on a loaded machine. With the race detector, on 4 CPUs at a load
+of 49, 16 to 28 of 40 writers started at once reached it.
+
+The rename needs only a writable folder. Without the refusals above, it would
+replace a file that its owner marked read-only, leave the other names of a hard
+link with the old content, and give another user's file to the writer. A lock
+does not stop a program that never takes one, so the check before the rename
+catches its save, or its removal of the file, up to the last moment that
+Ratchet can look.
 
 **Acceptance.**
 - 40 separate processes, each starting its own todo in one plan, all
@@ -62,9 +123,19 @@ while it held the lock.
 - A write through a symbolic link changes the target and leaves the link.
 - A plan with mode 0600 keeps mode 0600 after a write.
 - A change that fails leaves the file's bytes unchanged and no temporary file.
+- A file marked read-only, or with several hard links, is refused and left as
+  it is.
+- A file that another program changed during the write is read again, and that
+  change is kept.
+- On Linux, a write leaves a file's access list as it was, and adds none to a
+  file without one in a folder with a default list.
 
-**Rejected.** Writing in place: a reader that opens the file during the write
-sees part of it.
+**Rejected.**
+- **Writing in place.** A reader that opens the file during the write sees part
+  of it.
+- **Refusing as soon as another program has changed the file.** The change is a
+  function of the file's bytes, so making it again from the new bytes keeps
+  both changes. A file that changes on every try is refused.
 
 ### CON-2. Ratchet locks the directory, not the file
 
@@ -109,10 +180,31 @@ the command started:
   since the command started, or start the record if there is none
 - a front matter change finds the key's current line.
 
-The write is refused, with nothing written, only when a target ID is no longer
-in the plan, now names more than one item (ID-7), or the change is no longer
-allowed, such as starting a todo another process has finished. The error
-names the ID and the reason.
+A change of a target is refused, with nothing written, when the target's ID is
+no longer in the plan (`id-changed`), or when the change is no longer allowed,
+such as starting a todo another process has finished. A change that is no longer
+allowed has the code of the rule that refuses it, such as `todo-finished`,
+`step-closed` or `parked` (AGC-10). The error names the ID and the reason.
+
+A write is also refused when the file is no longer a plan (`not-a-plan`) or
+cannot be read as one (`unreadable-plan`, which covers an ID that now names two
+items, ID-7), when the file holds another plan than the one the command found
+at its path (`id-changed`), when another file of the scope has the plan's ID
+(`duplicate-plan-id`, ID-2), and when the change cannot be made to its lines or
+the file cannot be written (`io`). An `io` refusal of a file that was replaced,
+and whose folder then could not be flushed, says that the file was changed.
+
+A command that changes todos, or that appends a row, also lists the scope again
+inside the lock, so a copy or a rename of a plan since the command started
+counts (ID-2, ORD-9). With 300 plans, 1.2 MB of them, the whole list command
+was measured at 0.25 seconds and a `done` at 0.46, so each listing holds the
+lock for about 0.2 seconds, and a write waits 5 seconds for it.
+
+One lock covers a folder, so this limits how many commands can write its plans
+at one time. With those 300 plans, 20 `done` commands started at once on
+different plans all succeeded, and of 40, 4 failed with "another process still
+holds the lock". A command that fails this way writes nothing and can be run
+again.
 
 **Reason.** Ratchet changes lines by number (FMT-12), and a line number is
 correct only for the text it came from. If a user adds a line above a todo while
@@ -150,6 +242,12 @@ together. A command that changes several plans makes one write per plan.
 a step in two writes, a reader could find the close without the status it
 implied, and a failure between the writes left the plan that way.
 
+The changes of one command are found in one parse of the file and checked by one
+parse of the result, because both happen under the lock. Measured with Go 1.26.8
+on a Ryzen 7 PRO 8845HS, 600 marks in a plan of 54 KB with 600 todos held it for
+4.8 s with a parse and a check of their own for each, which is about the whole
+of another command's wait, and for 10 ms with one of each.
+
 **Acceptance.**
 - A close is one rename of the plan file, counted by a test hook.
 - `ratchet done` given three IDs in one plan writes once.
@@ -186,10 +284,35 @@ commands or the acks differ from those it ran against, or a todo of the step was
 added or had its mark changed, or the step was reopened, while the gate ran, no
 `close` or `checked` row is written, nor the `ack` row when an ack asked for the
 close, and the command exits 1 with "the plan changed while the gate ran; run
-the close again". The todos `ratchet done` finishes (AGC-3, step 2) are marked
-in this same write, and only those still in progress at the fresh parse. The
+the close again". An ack is also refused this way when another process wrote a
+`gate` row of the step that records a failure after the command read the plan,
+since the ack was given for the work as it was before. The todos `ratchet done` finishes (AGC-3, step 2) are marked
+in this same write, and only those that were in progress when the gate started
+and still are. A todo that was added, or reset and started again, while the gate
+ran stays in progress, since no one has said that its work is done. The
 todo changes and the gate rows are still written, as for a failed gate (AGC-3),
 since those commands did run and their results are true.
+
+The marks alone are compared. A todo that was in progress, reset and started
+again while the gate ran reads as it did, and neither command writes a row for
+it, so it is finished as one that was never touched. Recording each reset and
+start would add rows to every plan for a case that needs both commands within
+one gate run.
+
+Nothing is written when there is nothing to write to: the step was removed or
+retitled, or the plan was replaced, moved or cannot be read. The close is
+refused, and where commands of the gate ran, the output says that their results
+are not in the plan's record, as for `ratchet gate` (GATE-6).
+
+A plan found parked at the write refuses the close as `parked`, and no todo is
+marked, since a park refuses every change of one (STA-7). The gate rows are
+written. A step that another command closed while the gate ran gets no second
+`close` row, and its todos are left as they are.
+
+A close also applies GATE-7's rule again to each pass it reuses, with the rows
+of the fresh parse. When the rule then names no pass for one of those commands,
+as after another process recorded a failure of it, the close is refused in the
+same way. When it names a later pass, the close relies on that one.
 
 This holds for every close: in a session, and in a run. A close by
 `ratchet done` in a session checks again for a run at that write (CON-8).
@@ -218,6 +341,12 @@ In a run, LOC-3 also compares the plan's contract hash, which covers changes to
   and the message, and no close row.
 - A step with one todo in progress closes with one `ratchet done`, and the
   todo is marked done in the write that adds the close row.
+- A close that reuses a pass, and whose other commands run while a failure of
+  the reused command is recorded, exits 1 and writes no close row.
+- A todo that is added and started, or a done one that is reset and started,
+  while a step's gate runs is still in progress after the refused close.
+- A failure of the step's gate that is recorded while the last ack's gate runs
+  refuses that ack, and no `ack` row is written.
 
 **Rejected.** Holding the lock while the gate runs, because every todo change in
 the folder would wait for it.
@@ -227,8 +356,14 @@ the folder would wait for it.
 ### CON-7. A crash leaves one whole version of the file, and possibly a stray temporary file
 
 **Requirement.** A temporary file is named `.<file name>.ratchet-<random>.tmp`,
-in the directory of the file it replaces. Before writing, under the lock,
-Ratchet removes any file in that directory whose name matches the pattern.
+in the directory of the file it replaces. `<random>` is 26 characters of `A` to
+`Z` and `2` to `7`, and the pattern matches that form alone, so a user's file
+such as `.notes.ratchet-ideas.tmp` is left alone. A file name too long for the
+rest to fit in 255 bytes is cut in the temporary name. Before writing, under the lock,
+Ratchet removes any regular file in that directory whose name matches the
+pattern. One that cannot be removed, such as another user's file in a sticky
+directory, does not stop the write. A file whose own name matches the pattern is
+never written, because the next write would remove it.
 
 **Reason.** A process that dies before step 6 of CON-1 leaves the original
 unchanged and a temporary file beside it. Every writer holds the directory lock
@@ -437,8 +572,9 @@ of a plan both appended rows, git reports a conflict in the record. The doc
 text (AGC-17) says how to resolve it:
 1. keep both sides' rows, the current side's first, each side's in its own
    order
-2. delete the three marker lines and nothing else, leaving the record's fence
-   in place
+2. delete the marker lines and nothing else, leaving the record's fence in
+   place. A diff3 conflict also shows the common ancestor's lines, from the
+   `|||||||` line to the `=======` line, and those go too
 3. run `ratchet check` on the plan. If it reports a close that is not backed,
    both sides changed that step: check its work and close it again, which clears
    the finding (STA-14).
@@ -463,6 +599,10 @@ it and one closing it, the merged status depends on the order kept.
 `ratchet check` after the merge reports a close that the rows before it no
 longer back (STA-14). Each side's rows stay in their own order, so a close still
 follows the rows that back it.
+
+The check does not catch every order. A merge can place one side's `reopen`
+above the other side's `close`, and the step then reads closed, because the
+close is backed by its own side's rows.
 
 **Acceptance.**
 - A record with conflict markers left in it is unreadable, and the error names
@@ -490,12 +630,24 @@ follows the rows that back it.
 ## What this leaves out
 
 - **Editors.** The lock is advisory. Editors, an agent's file-editing tool and
-  git ignore it, and the rename keeps them from reading a half-written file. An
+  git ignore it, and the rename keeps them from reading a half-written file. A
+  save that lands while Ratchet is writing is kept, because Ratchet reads the
+  file again just before its rename (CON-1). One that lands between that read
+  and the rename is lost, and nothing reports it. So is a save in place that is
+  still being written when Ratchet reads: both reads can see the same partial
+  file, and the rest of the save goes to the file that the rename replaced. An
   editor that saves a buffer loaded before Ratchet's write overwrites that
   write, and Ratchet cannot see it. In one tool with an editor built in, a save
   that came a few hundred milliseconds after an agent's change undid it, until
   saves carried a hash of what the editor had loaded. Ratchet has no editor. A
   tool that adds one should do the same.
+- **Extended attributes.** The new file has the original's mode, owner, group
+  and, on Linux, POSIX access list, and none of its other extended attributes,
+  such as a user's tags.
+- **Access lists on macOS.** A write does not copy the list of a file. A user or
+  group that the list gave access loses it, one that the list denied is no
+  longer denied, and the inheritable entries of the folder apply to the new
+  file, which can grant access that the original did not.
 - **Network filesystems.** `flock` on a network filesystem may not exclude
   processes on other machines, and on some it is a local lock only. Ratchet
   does not detect one. Working copies on two machines are merged through git

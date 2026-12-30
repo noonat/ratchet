@@ -1,0 +1,5 @@
+---
+title: Weekly notes
+---
+
+# Notes

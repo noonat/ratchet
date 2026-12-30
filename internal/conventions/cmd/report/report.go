@@ -57,6 +57,12 @@ type test struct {
 	result  action
 	elapsed float64
 	slow    bool
+	// ended says that the test's result has been read, as a line or an event.
+	ended bool
+	// after is what the test is credited with though it did not write it as
+	// it ran: go test credits what the process writes to the test that last
+	// said it was running, which can be one that passed.
+	after strings.Builder
 }
 
 type pkg struct {
@@ -64,6 +70,8 @@ type pkg struct {
 	tests  map[string]*test
 	// order holds the tests as they first appear, because a map has no order.
 	order []*test
+	// dumping says that a panic or a fatal error has begun to be written.
+	dumping bool
 }
 
 func (p *pkg) test(name string) *test {
@@ -74,6 +82,21 @@ func (p *pkg) test(name string) *test {
 		p.order = append(p.order, t)
 	}
 	return t
+}
+
+// record keeps a line of a test's output.
+func (p *pkg) record(t *test, line string) {
+	t.output.WriteString(line)
+	t.slow = t.slow || strings.Contains(line, slowMark)
+	p.dumping = p.dumping || strings.HasPrefix(line, "panic: ") || strings.HasPrefix(line, "fatal error: ")
+	// A subtest's result line is indented.
+	result := strings.TrimLeft(line, " ")
+	switch {
+	case p.dumping || t.ended:
+		t.after.WriteString(line)
+	case strings.HasPrefix(result, "--- PASS: "+t.name+" "), strings.HasPrefix(result, "--- SKIP: "+t.name+" "):
+		t.ended = true
+	}
 }
 
 // marked reports whether the test or a test above it called testutil.Slow. A
@@ -143,10 +166,9 @@ func handle(pkgs map[string]*pkg, e event, out *printer) []string {
 		t := p.test(e.Test)
 		switch e.Action {
 		case actionOutput:
-			t.output.WriteString(e.Output)
-			t.slow = t.slow || strings.Contains(e.Output, slowMark)
+			p.record(t, e.Output)
 		case actionPass, actionFail, actionSkip:
-			t.result, t.elapsed = e.Action, e.Elapsed
+			t.result, t.elapsed, t.ended = e.Action, e.Elapsed, true
 		}
 		return nil
 	}
@@ -164,8 +186,11 @@ func handle(pkgs map[string]*pkg, e event, out *printer) []string {
 	for _, t := range p.order {
 		// A test with no result was running when the package's process
 		// stopped, as after a panic or a timeout.
-		if t.result != actionPass && t.result != actionSkip {
+		switch {
+		case t.result != actionPass && t.result != actionSkip:
 			out.print(t.output.String())
+		case e.Action == actionFail:
+			out.print(t.after.String())
 		}
 		if t.elapsed > slowSeconds && !p.marked(t.name) {
 			unmarked = append(unmarked, fmt.Sprintf("%s.%s %.2fs", e.Package, t.name, t.elapsed))

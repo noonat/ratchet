@@ -15,12 +15,15 @@ var stubbed = []string{"claude", "podman", "ollama", "eyeball"}
 
 // userFolders are the variables that Main points at temporary folders, each with
 // the folder's name under the temporary root.
-var userFolders = []struct{ variable, name string }{
-	{"HOME", "home"},
-	{"XDG_CONFIG_HOME", "config"},
-	{"XDG_STATE_HOME", "state"},
-	{"XDG_DATA_HOME", "data"},
-	{"CLAUDE_CONFIG_DIR", "claude"},
+var userFolders = []struct {
+	variable string
+	name     string
+}{
+	{variable: "HOME", name: "home"},
+	{variable: "XDG_CONFIG_HOME", name: "config"},
+	{variable: "XDG_STATE_HOME", name: "state"},
+	{variable: "XDG_DATA_HOME", name: "data"},
+	{variable: "CLAUDE_CONFIG_DIR", name: "claude"},
 }
 
 // inherited is what the test process was started with, which a live test and
@@ -31,6 +34,8 @@ type inherited struct {
 	// stubs is the folder that holds one folder for each stub. It is empty until
 	// Main has run.
 	stubs string
+	// templates is the folder that Template builds in, set as stubs is.
+	templates string
 }
 
 var original inherited
@@ -157,6 +162,11 @@ func setUp(root, calls string) error {
 	defaultBranch = main
 `
 	if err := os.WriteFile(env["GIT_CONFIG_GLOBAL"], []byte(gitconfig), 0o600); err != nil {
+		return err
+	}
+
+	original.templates = filepath.Join(root, "templates")
+	if err := os.Mkdir(original.templates, 0o700); err != nil {
 		return err
 	}
 

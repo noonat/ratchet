@@ -1,0 +1,505 @@
+== root
+root repo: $/repo ok
+root repo/dir: $/repo ok
+root by-link: $/repo ok
+root repo/dir/a:  error
+root repo/absent:  error
+root plain/below:  ErrNotRepository
+fingerprint plain:  ErrNotRepository
+head plain:   git-failed
+tracked a: false git-failed
+fingerprint repo/dir: @1 ok
+fingerprint by-link: @1 ok
+head repo: @2 @1 ok
+== no commit
+head repo:   ErrNoCommit
+fingerprint repo:  ErrNoCommit
+commit a:  false ErrNoCommit
+tracked a: false ok
+tracked a: true ok
+head repo: @1 @2 ok
+file "a": "1" ok
+file "a": "1" ok
+== fingerprint
+head repo: @1 @2 ok
+fingerprint repo: @3 ok
+fingerprint repo: @4 ok
+head tree: @2
+fingerprint repo: @5 ok
+fingerprint repo: @3 ok
+fingerprint repo: @3 ok
+fingerprint repo: @6 ok
+fingerprint repo: @3 ok
+fingerprint repo: @6 ok
+fingerprint repo: @7 ok
+fingerprint repo: @8 ok
+fingerprint repo: @9 ok
+fingerprint repo: @10 ok
+fingerprint repo: @11 ok
+tracked a: true ok
+tracked kept: true ok
+tracked skipped: false ok
+tracked .b.ratchet-BBBBBBBBBBBBBBBBBBBBBBBBBB.tmp: false ok
+== changed paths
+fingerprint repo: @1 ok
+changes repo:  ok
+fingerprint repo: @2 ok
+changes repo: A "Z", D "a", M "a.b", A "a/x", D "moved", M "swap", A "to", M "turned" ok
+changes repo: D "Z", A "a", M "a.b", D "a/x", A "moved", M "swap", D "to", M "turned" ok
+head repo: @3 @1 ok
+changes repo: A "Z", D "a", M "a.b", A "a/x", D "moved", M "swap", A "to", M "turned" ok
+changes repo:  git-failed
+changes repo:  git-failed
+changes repo:  refused(not the id of a tree)
+changes repo:  refused(not the id of a tree)
+== file
+fingerprint repo: @1 ok
+file "a": "one\r\n" ok
+file "dir/b": "" ok
+file "dir/c d": "3" ok
+file "to-b": "dir/b" ok
+file "dir": "" ErrNoFile
+file "dir/": "" ErrNoFile
+file "a/": "" ErrNoFile
+file "a/b": "" ErrNoFile
+file "absent": "" ErrNoFile
+file "": "" refused(not a path in a work tree)
+file ".": "" refused(not a path in a work tree)
+file "..": "" refused(not a path in a work tree)
+file "../a": "" refused(not a path in a work tree)
+file "/a": "" refused(not a path in a work tree)
+file "dir/../a": "" refused(not a path in a work tree)
+file "a\x00": "" refused(not a path in a work tree)
+file "a": "" git-failed
+file "a": "" refused(not the id of a tree)
+file "a": "one\r\n" ok
+== tracked and ignored
+tracked a: true ok
+tracked dir: false ok
+tracked dir/: false ok
+tracked dir/b: true ok
+tracked new: false ok
+tracked absent: false ok
+tracked kept/c: true ok
+tracked kept/d: false ok
+tracked ../a: false refused(not a path in a work tree)
+tracked : false refused(not a path in a work tree)
+ignored a: false ok
+ignored new: false ok
+ignored kept/c: false ok
+ignored kept/d: true ok
+ignored kept: false ok
+ignored kept/: false ok
+ignored out: true ok
+ignored out/in: true ok
+ignored logs: false ok
+ignored logs/: true ok
+ignored logs/x: true ok
+ignored dir/no: true ok
+ignored dir/b: false ok
+ignored ../a: false refused(not a path in a work tree)
+ignored : false refused(not a path in a work tree)
+ignored logs: false ok
+ignored logs: true ok
+tracked new: true ok
+fingerprint repo: @1 ok
+fingerprint repo: @2 ok
+changes repo: M "kept/c" ok
+tracked a: false ok
+ignored a: false ok
+ignored kept/c: true ok
+== commit
+head repo: @1 @2 ok
+commit a dir/new gone unstaged: @3 false ok
+head repo: @3 @4 ok
+made is head: @3 @3
+changes repo: M "a", A "dir/new", D "gone", D "unstaged" ok
+file "a": "2" ok
+tracked a: true ok
+tracked b: true ok
+tracked dir/new: true ok
+tracked gone: false ok
+tracked unstaged: false ok
+tracked out: false ok
+tracked staged: true ok
+tracked untracked: false ok
+fingerprint repo: @5 ok
+commit b staged untracked out: @6 false ok
+head repo: @6 @5 ok
+changes repo: M "b", A "staged", A "untracked" ok
+commit skipped:  false git-failed
+commit absent:  false git-failed
+commit kept:  false git-failed
+commit fresh:  false git-failed
+commit fresh:  false refused(a commit needs paths and a message)
+commit :  false refused(a commit needs paths and a message)
+commit ../a:  false refused(not a path in a work tree)
+commit dir:  false git-failed
+commit dir/:  false git-failed
+commit more: @7 false ok
+commit dir: @8 false ok
+commit fresh absent:  false git-failed
+tracked fresh: false ok
+tracked more/x: true ok
+tracked skipped: false ok
+tracked kept: true ok
+head repo: @8 @9 ok
+== commit folders and swaps
+head repo: @1 @2 ok
+commit new dir/:  false git-failed
+tracked a: true ok
+tracked a/y: false ok
+tracked dir: false ok
+tracked dir/x: true ok
+tracked new/x: false ok
+head repo: @1 @2 ok
+commit new dir/: @3 false ok
+head repo: @3 @4 ok
+changes repo: M "dir/x", A "new/x" ok
+tracked a: true ok
+tracked a/y: false ok
+tracked dir: false ok
+tracked dir/x: true ok
+tracked new/x: true ok
+commit dir dir/x:  false git-failed
+tracked a: true ok
+tracked a/y: false ok
+tracked dir: false ok
+tracked dir/x: true ok
+tracked new/x: true ok
+head repo: @3 @4 ok
+commit dir dir/x: @5 false ok
+head repo: @5 @6 ok
+changes repo: A "dir", D "dir/x" ok
+tracked a: true ok
+tracked a/y: false ok
+tracked dir: true ok
+tracked dir/x: false ok
+tracked new/x: true ok
+commit a a/y:  false git-failed
+tracked a: true ok
+tracked a/y: false ok
+tracked dir: true ok
+tracked dir/x: false ok
+tracked new/x: true ok
+head repo: @5 @6 ok
+commit a a/y: @7 false ok
+head repo: @7 @8 ok
+changes repo: D "a", A "a/y" ok
+tracked a: false ok
+tracked a/y: true ok
+tracked dir: true ok
+tracked dir/x: false ok
+tracked new/x: true ok
+commit a:  false git-failed
+tracked a: false ok
+tracked a/y: true ok
+tracked dir: true ok
+tracked dir/x: false ok
+tracked new/x: true ok
+head repo: @7 @8 ok
+commit a: @9 false ok
+head repo: @9 @10 ok
+changes repo: D "a/y" ok
+tracked a: false ok
+tracked a/y: false ok
+tracked dir: true ok
+tracked dir/x: false ok
+tracked new/x: true ok
+commit kept2:  false git-failed
+tracked a: false ok
+tracked a/y: false ok
+tracked dir: true ok
+tracked dir/x: false ok
+tracked new/x: true ok
+head repo: @9 @10 ok
+commit kept2: @11 false ok
+head repo: @11 @12 ok
+changes repo: A "kept2/x" ok
+tracked a: false ok
+tracked a/y: false ok
+tracked dir: true ok
+tracked dir/x: false ok
+tracked new/x: true ok
+commit kept/y:  false git-failed
+tracked a: false ok
+tracked a/y: false ok
+tracked dir: true ok
+tracked dir/x: false ok
+tracked new/x: true ok
+head repo: @11 @12 ok
+commit kept/y: @13 false ok
+head repo: @13 @14 ok
+changes repo: D "kept", A "kept/y" ok
+tracked a: false ok
+tracked a/y: false ok
+tracked dir: true ok
+tracked dir/x: false ok
+tracked new/x: true ok
+commit kept2:  false git-failed
+tracked a: false ok
+tracked a/y: false ok
+tracked dir: true ok
+tracked dir/x: false ok
+tracked new/x: true ok
+head repo: @13 @14 ok
+commit kept2: @15 false ok
+head repo: @15 @16 ok
+changes repo: A "kept2", D "kept2/x" ok
+tracked a: false ok
+tracked a/y: false ok
+tracked dir: true ok
+tracked dir/x: false ok
+tracked new/x: true ok
+== submodule not checked out
+head repo: @1 @2 ok
+fingerprint repo: @2 ok
+fingerprint repo:  submodule ["middle"]
+fingerprint repo/middle: @3 ok
+head repo/middle: @4 @5 ok
+changes repo/middle: D "sub" ok
+tracked sub: true ok
+head repo/middle: @6 @5 ok
+fingerprint repo: @7 ok
+changes repo: D "middle" ok
+tracked middle: true ok
+== commit outcomes
+head repo: @1 @2 ok
+commit a new:  false git-failed
+head repo: @1 @2 ok
+tracked new: false ok
+commit a new: @3 false ok
+head repo: @3 @4 ok
+commit a: @5 true ok
+head repo: @5 @6 ok
+commit a:  false ErrOutcomeUnknown
+head repo: @7 @8 ok
+file "a": "4" ok
+commit a:  false ErrOutcomeUnknown
+head repo: @7 @8 ok
+file "a": "4" ok
+== inner repository
+root repo/sub: $/repo/sub ok
+fingerprint repo: @1 ok
+head repo: @2 @3 ok
+changes repo: A "sub" ok
+file "sub": "" ErrNoFile
+file "sub/in": "" ErrNoFile
+tracked sub: false ok
+commit sub: @4 false ok
+commit sub:  false git-failed
+tracked sub: true ok
+tracked sub/in: false ok
+fingerprint repo: @1 ok
+fingerprint repo:  submodule ["sub"]
+fingerprint repo:  submodule ["sub"]
+fingerprint repo:  submodule ["sub"]
+fingerprint repo: @1 ok
+fingerprint repo: @5 ok
+changes repo: M "sub" ok
+commit sub: @6 false ok
+fingerprint repo: @5 ok
+fingerprint repo: @7 ok
+fingerprint repo:  submodule ["sub"]
+head repo: @8 @7 ok
+fingerprint repo: @3 ok
+changes repo: D "sub" ok
+== unmerged
+head repo: @1 @2 ok
+fingerprint repo:  unmerged ["a" "b"]
+tracked a: true ok
+commit a: @3 false ok
+head repo: @3 @4 ok
+fingerprint repo:  unmerged ["b"]
+fingerprint repo: @4 ok
+== work tree
+fingerprint repo: @1 ok
+head repo: @2 @3 ok
+add deep/linked: ok
+listing deep/linked: ./ a c dir/ dir/b sub/ to-a
+root deep/linked/dir: $/deep/linked ok
+head deep/linked: @2 @3 ok
+fingerprint deep/linked: @4 ok
+linked deep/linked: $/repo/.git true ok
+linked repo: $/repo/.git false ok
+fingerprint deep/linked:  submodule ["sub"]
+tracked c: true ok
+tracked a: true ok
+commit a: @5 false ok
+head repo: @2 @3 ok
+file "a": "3" ok
+fingerprint repo: @1 ok
+add deep/linked: git-failed
+add full: git-failed
+listing full: ./ x
+add unknown: git-failed
+listing unknown: absent
+add ./relative: refused(needs an absolute path)
+add bad: refused(not the id of a tree)
+add empty: ok
+listing empty: ./ a dir/ dir/b
+remove full: git-failed
+remove repo: git-failed
+remove ./relative: refused(needs an absolute path)
+remove deep/linked: ok
+listing deep/linked: absent
+root deep/linked:  error
+remove deep/linked: git-failed
+remove empty: ok
+listing repo: ./ a c dir/ dir/b sub/ sub/in to-a
+== canceled
+head repo: @1 @2 ok
+root repo:  canceled
+head repo:   canceled
+fingerprint repo:  canceled
+changes repo:  canceled
+file "a": "" canceled
+commit a:  false canceled
+tracked a: false canceled
+ignored a: false canceled
+linked repo:  false canceled
+add linked: canceled
+remove linked: canceled
+head repo: @1 @2 ok
+listing linked: absent
+== the index after a commit
+head repo: @1 @2 ok
+commit a/y: @3 false ok
+tracked a: false ok
+tracked a/y: true ok
+commit b n:  false ErrOutcomeUnknown
+tracked b: true ok
+tracked n: true ok
+head repo: @3 @4 ok
+commit n:  false error
+commit n:  false git-failed
+commit n:  false git-failed
+tracked n: true ok
+head repo: @3 @4 ok
+commit n: @5 false ok
+head repo: @5 @6 ok
+== a slash after a file
+head repo: @1 @2 ok
+commit a/:  false git-failed
+commit new/:  false git-failed
+commit dir/x/:  false git-failed
+file "a/": "" ErrNoFile
+tracked a/: false ok
+tracked dir/: false ok
+ignored a/: false ok
+ignored new/: false ok
+head repo: @1 @2 ok
+== setup with folders
+tracked a: true ok
+tracked a/y: false ok
+tracked dir/x: false ok
+tracked dir/y: false ok
+tracked dir/z: false ok
+tracked a: true ok
+tracked a/y: false ok
+tracked dir/x: true ok
+tracked dir/y: false ok
+tracked dir/z: true ok
+tracked a: false ok
+tracked a/y: true ok
+tracked dir/x: true ok
+tracked dir/y: false ok
+tracked dir/z: true ok
+tracked a: false ok
+tracked a/y: true ok
+tracked dir/x: false ok
+tracked dir/y: false ok
+tracked dir/z: false ok
+== a temporary file that cannot be read
+fingerprint repo: @1 ok
+fingerprint repo: @1 ok
+changes repo:  ok
+== what stays as it was
+tracked a: true ok
+tracked a/y: true ok
+fingerprint repo:  unmerged ["a"]
+commit b:  false git-failed
+commit b:  false ErrOutcomeUnknown
+commit b:  false git-failed
+commit b: @1 true ok
+head repo: @1 @2 ok
+== intent to add left by a lost commit
+head repo: @1 @2 ok
+commit n:  false ErrOutcomeUnknown
+commit n:  false git-failed
+commit n/new:  false error
+commit n:  false error
+tracked n: true ok
+tracked n/new: false ok
+commit m/x:  false ErrOutcomeUnknown
+commit m:  false error
+tracked m: false ok
+tracked m/x: true ok
+commit a:  false git-failed
+head repo: @1 @2 ok
+commit k:  false ErrOutcomeUnknown
+commit k/new: @3 false ok
+tracked k: false ok
+tracked k/new: true ok
+commit j:  false ErrOutcomeUnknown
+commit j: @4 false ok
+commit j/new: @5 false ok
+tracked j: false ok
+tracked j/new: true ok
+head repo: @5 @6 ok
+== a slash after a file that took a folder's place
+head repo0: @1 @2 ok
+commit d/: @3 false ok
+head repo0: @3 @4 ok
+tracked d: true ok
+tracked d/x: false ok
+head repo1: @5 @6 ok
+commit d/x: @7 false ok
+head repo1: @7 @8 ok
+tracked d: true ok
+tracked d/x: false ok
+head repo2: @9 @10 ok
+commit d/: @11 false ok
+head repo2: @11 @12 ok
+tracked d: false ok
+tracked d/x: false ok
+head repo3: @13 @14 ok
+commit d/x: @15 false ok
+head repo3: @15 @16 ok
+tracked d: false ok
+tracked d/x: false ok
+head repo4: @17 @18 ok
+commit d/:  false ErrOutcomeUnknown
+head repo4: @17 @18 ok
+tracked d: true ok
+tracked d/x: false ok
+head repo5: @19 @20 ok
+commit d/:  false ErrOutcomeUnknown
+head repo5: @19 @20 ok
+tracked d: false ok
+tracked d/x: true ok
+head repo6: @21 @22 ok
+commit d/x:  false ErrOutcomeUnknown
+head repo6: @21 @22 ok
+tracked d: false ok
+tracked d/x: true ok
+head repo7: @23 @24 ok
+commit d:  false ErrOutcomeUnknown
+head repo7: @23 @24 ok
+tracked d: true ok
+tracked d/x: false ok
+== a slash after a file that stands where HEAD has a folder
+head repo: @1 @2 ok
+commit e/: @3 false ok
+tracked e: false ok
+tracked e/x: false ok
+commit d/: @4 false ok
+tracked d: false ok
+tracked d/x: false ok
+commit a f/: @5 false ok
+commit f: @6 false ok
+tracked f: true ok
+tracked f/x: false ok
+commit g/: @7 false ok
+commit h: @8 false ok
+head repo: @8 @9 ok

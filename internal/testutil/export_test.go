@@ -3,6 +3,7 @@ package testutil
 // The tests are in package testutil_test, so that their TestMain calls
 // testutil.Main as every other package's does.
 var (
+	Holding        = holding
 	RetryWhileBusy = retryWhileBusy
 	Differences    = differences
 	// UncheckedLiveCommand is LiveCommand without its check for the live tag,
@@ -11,7 +12,9 @@ var (
 )
 
 func Snapshot(path string) map[string]string {
-	return snapshot([]watched{{path: path}})
+	return snapshot([]watched{{
+		path: path,
+	}})
 }
 
 const (

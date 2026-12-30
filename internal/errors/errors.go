@@ -66,6 +66,12 @@ func (w *withContext) Unwrap() error { return w.cause }
 // Format prints the cause's stack with %+v.
 func (w *withContext) Format(s fmt.State, verb rune) { crdb.FormatError(w, s, verb) }
 
+// Join is the standard library's: the error matches each of errs that is not
+// nil, and is nil when all are.
+func Join(errs ...error) error {
+	return stderrors.Join(errs...)
+}
+
 // Is and As are the standard library's. The module's Is also matches two
 // distinct errors that have the same type and message.
 

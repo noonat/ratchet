@@ -23,7 +23,7 @@ Plans:
 
 | Command | What it does | Defined in |
 | --- | --- | --- |
-| `ratchet plan init <path>` | Makes the file a plan by adding the `ratchet` and `plan` keys. A file that does not exist is created, with the title from `--title` | ID-1 |
+| `ratchet plan init <path>` | Makes the file a plan by adding the `ratchet` and `plan` keys. A file that does not exist is created, with the title from `--title`, which a file that exists refuses | ID-1 |
 | `ratchet plan append <event> <target>` | Appends one row of the kind named to the plan's record (table below) | STA-2 |
 | `ratchet plan run <plan> --executor <name>` | Works the plan with an executor until it finishes, pauses or stops. Run again, it resumes. `--input <file>` gives the executor prose for its next turn. `--model` and `--effort` choose the model (RUN-1). `--host` names a local model's host. `--max-cost` limits what a Claude Code run may cost (RUN-17). `--after-landing` works the after-landing steps. `--review <id>` names the plan's approving review when `approval` is `eyeball`. `--check` prints what the run would use and starts nothing | RUN-1, RUN-4, RUN-11, EYE-4 |
 | `ratchet plan verify <plan>` | Runs the gates of closed steps again and reports, for each, which commands ran and which reused a pass. Reopens nothing. `--sweep` also reverts each closed step's change and checks that a gate notices, for at most `--budget <minutes>` | GATE-13, GATE-14 |
@@ -138,7 +138,16 @@ The changes to one plan are made in one write (see
 [concurrency.md](concurrency.md)), so a failure partway through never leaves a
 plan with only some of its accepted changes.
 
-Several IDs may be given in one argument, separated by spaces or commas.
+Several IDs may be given in one argument, separated by spaces or commas. An ID
+given twice counts once.
+
+Each ID has its own result. A plan whose write fails gives each todo it would
+have changed the code `io`, with a message that begins with the ID, and the
+other plans are still written. A write can fail after the file was replaced, when
+its folder cannot be flushed, and the message then says that the file was
+changed. A refusal of the whole command, `{"error": ...}` in JSON, means that
+nothing was written. In text, standard output has a line for each ID that
+succeeded and none for any other, and standard error has each refusal.
 
 `done` with a step ID takes that one ID and no other. A step given beside
 other IDs is refused.
@@ -169,9 +178,14 @@ its output and exit code should be about the close alone.
 **Requirement.** `ratchet done <step>`, in order:
 1. if the step is closed, says so and exits 0, unless a run's hold or a park
    refuses the command first (FMT-8). Otherwise refuses if any todo in the step
-   is open, listing each with its ID and naming `ratchet start <step>`. Nothing
-   runs and nothing is written.
-2. finishes every todo in progress.
+   is open, listing each with its ID and naming `ratchet start <step>`. Where
+   step order or a dependency would refuse that start, it says so, and names
+   what ends the hold in its place: for an earlier step, `ratchet start` on the
+   first one that is not closed, or `ratchet done` on it when it has no open
+   todo, and the list command when it waits for acks or the plan waits on a
+   dependency. Nothing runs and nothing is written.
+2. finishes every todo in progress. One that another command starts while the
+   gate runs stays in progress (CON-6).
 3. runs the gate (GATE-5), reusing passes that still hold (GATE-7).
 4. if the gate fails, or files changed while it ran (GATE-2): writes the gate
    rows, does not close the step, prints the failing command's output or the
@@ -259,7 +273,12 @@ can include them (AGC-7).
 
 **Requirement.** An unknown command, an unknown flag, a missing argument and
 an extra argument are each refused with exit code 2, naming what was wrong and
-`ratchet --help`. Ratchet never guesses a near command.
+`ratchet --help`. So are a flag given an empty value, a value for a flag that
+takes none, a value that is not one of those a flag allows, and a flag given
+twice, since taking one of the two values would ignore the other silently. Ratchet never
+guesses a near command. `--help` after a command word prints that command's
+flags, all but `--out-of-order` (ORD-4), whose name no message about the command
+line holds either.
 
 **Reason.** Running a command close to what was typed would change a plan the
 caller did not mean to change. Exit code 2 separates a mistake in the command
@@ -292,9 +311,9 @@ left it. It uses which command ran only where a row or the text below says so.
 | The same, with a gate and no acks | `ratchet done <step>` to close it, which runs the gate. `ratchet gate <step>` runs it first without closing |
 | The same, with no gate and no acks | `ratchet done <step>` to close it |
 | The first step that is not closed is waiting for acks | stop and hand back to the user, naming each missing ack with its `claim` (FMT-9). After the user approves: `ratchet plan append ack <step> <name>...`, with every missing name written out |
-| Every step is closed | stop. The plan is finished. After the command that closed the last step, ask the user if the work should be committed. Then `ratchet list` |
-| The plan is waiting on a dependency | the dependency, by title and ID, and that the plan can start once the dependency is ready to land. For a parked dependency, the park's reason too |
-| Every step before landing is closed, and no todo in an after-landing step has been started | stop. The plan is ready to land. After the command that closed the last step before landing, ask the user if the work should be committed. `ratchet start <step>` on the first after-landing step is for after the work has landed |
+| Every step is closed | stop. The plan is finished, unless a finding keeps it from that (STA-6, ORD-9), and then the hint names the finding. After the command that closed the last step, ask the user if the work should be committed. Then `ratchet list` |
+| The plan is waiting on a dependency | the dependency, by title and ID, and that the plan can start once the dependency is met. For a parked dependency, the park's reason too |
+| Every step before landing is closed, and no todo in an after-landing step has been started | stop. The plan is ready to land, unless a finding keeps it from that (STA-6, ORD-9), and then the hint names the finding. After the command that closed the last step before landing, ask the user if the work should be committed. `ratchet start <step>` on the first after-landing step is for after the work has landed |
 | The first step that is not closed is working | `ratchet start <todo>` for its first open todo, with its text |
 | The first step that is not closed is open | `ratchet start <step>` to begin it, with its title |
 
@@ -366,10 +385,18 @@ caller used (`--plan`, `--dir` or `--workspace`), and none when the scope came
 from the workspace file found by walking up. In the brief of a run every command
 carries `--workspace` as well, and the paths are absolute (RUN-6). A plan in a
 printed command is named the way plan arguments take it. Every ID and ack name
-is written out, with no placeholders. The exceptions are `<plan>` in the
-overview's hint (AGC-6) and `<dir>` where a repository is not mapped, since
-Ratchet cannot know it. Free text the caller must supply, such as a reason, is
-shown as `-m <reason>`.
+is written out, with no placeholders. An argument that a terminal would not show
+as it is, because it holds a control character, a bidirectional control, a line
+separator or bytes that are not UTF-8, is written in the `$'...'` form with
+those bytes escaped, which bash, zsh and ksh turn back into the argument. A
+POSIX `sh` such as dash does not read that form. The exceptions are `<plan>` in the
+overview's hint (AGC-6), `<dir>` where a repository is not mapped and `<folder>`
+where a workspace file lists no folder of plans, since Ratchet cannot know
+them. Free text the caller must supply, such as a reason, is
+shown as `-m <reason>`. A command printed for a missing reason, by `done` on a
+step or by `plan append ack` carries any `--by` and `--via` the caller gave,
+since an agent that runs it from a terminal without `--by` could be recorded as
+a user (STA-3).
 
 **Reason.** Agents copy printed commands exactly. A printed command that fails
 in the agent's shell is worse than no hint, because the agent then improvises.
@@ -488,11 +515,12 @@ other documents define, with what each prints:
 | Finishing an open todo | `todo-not-started` | `ratchet start <todo>` | FMT-8 |
 | A step given to `done` beside other IDs | `step-alone` | `ratchet done` with the todos, then `ratchet done <step>` | AGC-2 |
 | A reopen of a step that is not closed and has no `checked` row that counts | `not-reopenable` | the step's status | STA-4 |
-| A change to a plan whose ID another file has, other than a ready mark or a run, which are refused as `plan-has-findings` | `duplicate-plan-id` | both files, and how to give the copy a new ID | ID-2 |
+| A change to a plan whose ID another file has, other than a ready mark or a run, which are refused as `plan-has-findings`. Under `--plan`, another file with the named plan's ID is left out and refuses nothing (DIS-3) | `duplicate-plan-id` | both files, and how to give the copy a new ID | ID-2 |
 | Skipping a done todo | `skip-done` | `ratchet reset <todo>`, then the skip | FMT-7 |
 | A skip, park, block or reopen with no reason | `reason-required` | the same command with `-m <reason>` | FMT-7, STA-2 |
 | A todo change, an ack or a block in a closed step | `step-closed` | for a todo or a block, `ratchet plan append reopen <step> -m <reason>`. For an ack the close did not count, that the step is closed and needs none | STA-4, GATE-5 |
-| `done` on a step with open todos | `open-todos` | each open todo, and `ratchet start <step>` | AGC-3 |
+| `done` on a step with open todos | `open-todos` | each open todo, and `ratchet start <step>`, or what ends the hold where that start would be refused | AGC-3 |
+| A close of a step with a line that looks like a checkbox and is not one | `unknown-mark` | each line, and `ratchet check` | FMT-6 |
 | A close with an unreadable step block | `unreadable-block` | the block's line, and `ratchet check` | FMT-10 |
 | `ratchet gate` on a todo | `gate-on-todo` | the step's `ratchet gate` command | GATE-6 |
 | A run on a plan that is not approved | `not-approved` | the plan's approval, and that a run needs a plan that is marked ready and that the user has approved | ORD-7 |
@@ -504,25 +532,26 @@ other documents define, with what each prints:
 | A second run on a plan a run holds | `run-active` | the process that holds it | RUN-2 |
 | A run in a workspace that sets no `logs` folder | `no-logs` | the workspace file, and the `logs` key to add | RUN-13 |
 | `claude` not on the `PATH`, for `ratchet install` or a run with `claude-code` | `missing-program` | the program | AGC-18, RUN-1 |
-| A `--plan` that is not a file, a `--dir` that is not a folder, a missing folder given to `workspace map` or `workspace plans` or listed in the workspace's `plans`, or a missing `--workspace` or `--input` file | `no-such-path` | the path, and what was expected there | DIS-1, DIS-2, DIS-7, RUN-4 |
+| A `--plan` that is not a file, a `--dir` that is not a folder, a missing folder given to `workspace map` or `workspace plans` or listed in the workspace's `plans`, a missing `--workspace` or `--input` file, or a `plan init` path that is a folder, a link to nothing, in a folder that is not there, or of a file that goes while the command waits | `no-such-path` | the path, and what was expected there | DIS-1, DIS-2, DIS-7, RUN-4 |
 | A local run with no container engine, no image, or images that differ | `container` | what is missing, by name | RUN-11 |
-| A plan file that is missing or cannot be written, a lock that cannot be taken, a machine state folder that cannot be made, a run log line that cannot be written, or a run log in a newer format | `io` | the path, and the system's error or both format versions | CON-1, CON-5, GATE-10, RUN-13 |
+| A settings file, a folder or file of the scope, or a working directory that cannot be read, a plan file that is missing or cannot be written, a change that cannot be made by lines, a folder that cannot be flushed after a write, a lock that cannot be taken, a machine state folder that cannot be made, a run log line that cannot be written, or a run log in a newer format | `io` | the path, and the system's error or both format versions | CON-1, CON-5, GATE-10, RUN-13 |
 | A target ID gone or changed while the command ran | `id-changed` | the ID, and the list command | CON-3 |
 | A close whose gate, acks or todos changed, or whose step was reopened, while the gate ran | `gate-edited` | the step, and `ratchet done <step>` | CON-6 |
-| A gate, or for a run a `files` or `reads` path, whose repository is not mapped or is mapped to a missing directory; or a gate whose directory leaves its repository, or whose plan has no workspace file | `unmapped-repo` | the repository, the workspace file, and `ratchet workspace map <repo> <dir>` | DIS-6 |
+| A gate, or for a run a `files` or `reads` path, whose repository is not mapped or is mapped to a missing directory; or a gate whose directory leaves its repository, or whose plan has no workspace file | `unmapped-repo` | the repository, the workspace file, and `ratchet workspace map <repo> <dir>`, after `ratchet workspace init` when there is no file. For a directory that leaves its repository, the directory and the reason, with no command | DIS-6 |
 | A run on a plan that names a repository outside git, or one with no commit | `not-in-git` | the repository and its directory, and that it needs to be a git repository with a first commit | RUN-1, DIS-6 |
-| A settings file with an unknown key, a wrong type, a newer version or a repository mapped to a subfolder of a git work tree, or a bad value in `RATCHET_GATE_SLOTS` | `bad-settings` | the file or variable, the key, and a suggestion where one is close | DIS-4, GATE-10 |
+| A settings file with an unknown key, a wrong type, a newer version or a repository mapped to a subfolder of a git work tree, or a bad value in `RATCHET_GATE_SLOTS` | `bad-settings` | the file or variable, the key, and for an unknown key the nearest known one | DIS-4, GATE-10 |
 | A settings change to a tracked `ratchet.json` | `settings-tracked` | the change for the user to commit | DIS-7 |
-| A plan that cannot be read: front matter, two items with one ID, or a newer format version | `unreadable-plan` | the file and line, and `ratchet check` | FMT-2, ID-7, FMT-13 |
-| `plan init` on a file that already has an ID | `has-id` | the ID | ID-1 |
-| A step's gate that failed, or files that changed while it ran | `gate-failed` | each failing command and its log, or the changed paths and `ratchet done <step>` | GATE-2 |
+| A plan that cannot be read: front matter, two items with one ID, or a newer format version | `unreadable-plan` | the file and line, and `ratchet check`. `plan init` gives no command and says to correct the file, because check reports nothing about a file that is not a plan | FMT-2, ID-7, FMT-13 |
+| `plan init` on a file that already has an ID, or any `plan` key | `has-id` | the ID, where the key holds one | ID-1 |
+| A step's gate that failed, or files that changed while it ran | `gate-failed` | each failing command and its log, or the changed paths, and the command that runs the gate again: `ratchet done <step>` after a close, `ratchet gate <step>` after that command | GATE-2 |
 | A run whose approval Eyeball does not confirm | `approval-unconfirmed` | what Eyeball answered, and what to do | EYE-4 |
 | `ratchet install` over a skill it did not install, or with a marketplace named `ratchet` from another source | `skill-conflict` | the path or the source, and for a marketplace, `claude plugin marketplace remove ratchet` then `ratchet install` | AGC-18 |
 | `prove` or `verify-proof` outside a git repository, or with paths that contain the proof file | `bad-proof-paths` | the directory, or the proof file and the path that contains it | GATE-12 |
-| A command-line mistake: an unknown command, event or flag, a flag in the wrong place, or a flag the executor does not take | `usage` | `--help` | AGC-5, RUN-1 |
+| A command-line mistake: an unknown command, event or flag, a flag in the wrong place, a flag the executor does not take, or for `plan init` a new file whose name does not end in `.md`, `--title` for a file that exists, or a title that is not the text of a one-line heading, a reason or a `--via` that is not UTF-8, or a `plan init` of a settings file | `usage` | `--help` | AGC-5, RUN-1 |
 
 A refusal writes nothing, except where AGC-2, AGC-3, GATE-5, CON-6 or CON-8 says
-what is written first.
+what is written first, and where CON-1 says that a file was changed and its
+folder was not flushed.
 
 Every refusal has one code from this table. A code names the kind of
 refusal, not its wording: the message and the printed command may change, and
@@ -598,6 +627,13 @@ progress or a step block that cannot be read, since the first line counts it.
 A wrapped todo's later lines are indented under its text, so that a search
 for a checkbox mark finds only todos.
 
+Text that comes from a plan, a settings file or a file name is not trusted in a
+terminal. In text output, a control character, a bidirectional control and a
+line or paragraph separator are written as escapes such as `\x1b` and
+`\u202e`, so no such text moves the cursor, changes a color, reorders a line or
+starts one. JSON output writes them as `\u` escapes, which leaves each string's
+value as it was.
+
 Output contains no list of fields or flags. `--help` holds those. Nor does it
 explain how IDs are made. `ratchet doc` holds that (AGC-17).
 
@@ -642,6 +678,10 @@ given. Each result has the ID, its kind, the state before and after, whether
 it succeeded, and an error when it did not. A step's close adds its gate runs,
 whether each was reused, the acks counted, and the step's status after.
 
+`ratchet gate` also prints its document when it did not succeed, with an `error`
+that says why, unless the gate was canceled, which has no error code. `passed`
+says what the commands gave, whether or not they could be recorded (GATE-6).
+
 A failed close still prints its result document, with the gate runs, so a caller
 can read what failed. A refusal that stops the whole command prints
 `{"error": ...}` with an error object, and exits 1. That covers finding the
@@ -650,7 +690,10 @@ whole, such as `step-alone` or `reason-required`, and every refusal of a command
 whose document has neither `results` nor `plans` with an `error`. A refusal of
 one plan by `ratchet fmt` is that plan's `error`. In a document with `results`,
 a refusal of one ID is the `error` of that ID's result, even when the command
-was given one ID.
+was given one ID. For `plan init`, what the file itself is refused for,
+`has-id`, `duplicate-plan-id`, `unreadable-plan`, `no-such-path` for a file
+that went while the command waited, or `io`, is the `error` of its
+result, and a mistake in the path, the flags or the scope is `{"error": ...}`.
 
 JSON goes to standard output, and a gate's live output goes to standard error
 (AGC-15), so the document can be read whole. A command-line mistake with
@@ -660,7 +703,10 @@ An error that is not a refusal (ENG-6), such as a failed system call that no row
 of AGC-10 covers, has no code and prints no document, with or without `--json`.
 Its message goes to standard error, standard output stays empty, and the command
 exits 1. A caller treats empty standard output with exit 1 as a failure it cannot
-branch on.
+branch on. `ratchet check` is the exception: it prints its findings and then
+each failure to check something, which can be a refusal or not, as text on
+standard error (AGC-22). Standard output holds the one document, and the command
+exits 1.
 
 The documents and their fields are below. Field names are in `snake_case`. A
 field marked optional is left out when it has no value, and never written as
@@ -690,7 +736,8 @@ The result document of a command that changes plans (`start`, `done`, `skip`,
 | `ok` | boolean | whether this ID did what was asked. A step left waiting for an ack is `true` (AGC-14) |
 | `kind` | string | `todo`, `step` or `plan` |
 | `plan` | string | the plan's path |
-| `before`, `after` | object, optional | the item's state: `state` for a todo (FMT-6), `status` for a step (STA-4), `approval` and `work` for a plan (STA-6). `before` is left out for a plan `plan init` created |
+| `before`, `after` | object, optional | the item's state: `state` for a todo (FMT-6), `status` for a step (STA-4), `approval` and `work` for a plan (STA-6). `before` is left out by `plan init`, whose file was no plan with an ID. Both are left out of a refused `plan init`, and `after` of every refused result |
+| `plan_id` | string, optional | the ID that `plan init` wrote |
 | `error` | error object, optional | why it did not succeed. A failed gate has the code `gate-failed` |
 | `notes` | list of strings, optional | what the text output adds about a change that succeeded, such as the steps a ready mark found with no gate and no ack (STA-9) |
 | `close` | object, optional | for a step that `done` or the last ack asked to close (AGC-3, GATE-5): `gates`, a list of gate runs; `acks`, with `declared` and `given`, lists of names; and `status`, the step's status after |
@@ -702,8 +749,8 @@ A gate run:
 | `command` | string | the command as declared |
 | `repo`, `dir` | string | where it ran (GATE-1) |
 | `outcome` | string | `passed`, `failed`, `timed-out`, `canceled`, `reused`, or `not-run` when an earlier command in its directory failed (GATE-3) |
-| `exit` | integer, optional | its exit status, when it exited on its own |
-| `signal` | string, optional | the signal that ended it, such as `SIGKILL` |
+| `exit` | integer, optional | its exit status, when it exited on its own. Left out for a reused pass, as is `log` |
+| `signal` | string, optional | the signal that ended the shell that leads its group, such as `SIGKILL`. A signal that ends the command shows in `exit` (GATE-2) |
 | `error` | string, optional | why it could not start, such as a missing directory (DIS-6). Its outcome is `failed` |
 | `seconds` | number | how long it ran. 0 when reused or not run |
 | `at` | string, optional | left out when it was not run. Otherwise when it ran, or for a reused pass, when the original run was recorded |
@@ -715,7 +762,7 @@ The overview, `ratchet list`:
 | Field | Type | Holds |
 | --- | --- | --- |
 | `open` | integer | the number of open plans, those that cannot be read included |
-| `hidden` | object | `finished` and `parked`, integers, the counts not shown |
+| `hidden` | object | `finished` and `parked`, integers, the counts not shown, and `filtered`, optional, the count of plans, finished and parked ones among them, that `--group` or `--priority` leaves out. `finished` and `parked` count only plans that `--all` would show |
 | `in_progress` | list | each todo in progress in the plans shown: `plan`, `step`, `step_title`, `todo` and `text`, all strings |
 | `plans` | list | a plan summary for each plan, in the text view's order |
 
@@ -734,14 +781,16 @@ A plan summary:
 | `run` | object, optional | when a run on this machine holds the plan: `pid`, an integer, and `started`, a time, each optional, since a run that has just taken the lock may not have written them (RUN-2) |
 
 A plan that cannot be read is a summary holding only `path` and `error`, an
-error object with the code `unreadable-plan` and its `line` (STA-13).
+error object with the code `unreadable-plan` and its `line` (STA-13), or with
+the code `duplicate-plan-id` when another file has its ID.
 
 The detail view, `ratchet list <plan>`, is one plan summary with these added:
 
 | Field | Type | Holds |
 | --- | --- | --- |
 | `ready_at` | string, optional | the time of the latest `ready` row |
-| `dependencies` | list | every dependency: `entry`, the text in `depends_on`, `met` (boolean), `parked_reason` (optional), and `id`, `title`, `closed` and `before_landing`, left out when the entry names no plan in the scope |
+| `parked_reason` | string, optional | the reason of the park row, for a parked plan |
+| `dependencies` | list | every dependency: `entry`, the text in `depends_on`, `met` (boolean), `parked_reason` (optional), `reason` (optional), why a dependency that is not parked is not met where counts would not show it, and `id`, `title`, `closed` and `before_landing`. An entry that names no one plan has only a `reason` beside `entry` and `met`, and one whose plan cannot be read, or has a finding that holds it back, has no `closed` or `before_landing` |
 | `waited_on_by` | list | each plan that names this one and is not finished (ORD-11): `id` and `title` |
 | `steps` | list | each step: `id`, `title`, `status`, `markers` (list, below), `after_landing` (boolean), `todos`, `gates`, `acks`, `unfinished_gate` (optional), and `error` (an error object, optional), set when the step's block cannot be read and its gate is unknown (FMT-10) |
 | `detached_groups` | list | each group of rows naming no current step (STA-5): `step`, the ID they name, `title`, and `rows`, the count |
@@ -750,7 +799,8 @@ The detail view, `ratchet list <plan>`, is one plan summary with these added:
 A step's `markers` each hold `kind`, one of `blocked`, `reopened`,
 `started-ahead`, `open-todos` and `close-not-backed` (STA-4, STA-14), and
 `reason` where the row has one. A `started-ahead` marker also holds the fields
-of its `out_of_order` row (STA-2). Its `todos` each hold `id`, `text`, `state`,
+of its `out_of_order` row (STA-2). Its `todos` each hold `id`, `text`, `state`, one of `open`, `in-progress`,
+`done` and `skipped`,
 and for a skipped todo `reason`, when a `skip` row gives it. Its `gates` hold
 every command it declares, the plan's and its own, each with `command`, `repo`,
 `dir`, and `latest`, the gate run that gave its latest result (STA-11), left out
@@ -773,7 +823,7 @@ The other commands print these documents:
 
 | Command | Document |
 | --- | --- |
-| `ratchet gate <step>` | `step`, `passed` (boolean), and `gates`, a list of gate runs |
+| `ratchet gate <step>` | `step`, `passed` (boolean), `gates`, a list of gate runs, and `error`, an error object, optional |
 | `ratchet plan verify <plan>` | `steps`, each with `id`, `title`, `gates`, a list of gate runs, and with `--sweep`, `sweep`, an object: `result`, one of `covered`, `uncovered`, `unsweepable`, `nothing-to-sweep` and `not-reached`, `reason` (optional), `failed_unchanged`, the commands that failed before the revert, and `missed`, the commands that passed before and after the revert |
 | `ratchet plan run <plan>` | the run summary (RUN-13): `plan`, `ending`, and `steps`, each with `id`, `attempts`, `tool_calls`, `failures` (an object from failure type to count), `cost_usd`, optional (RUN-17), and `ending`. The run's own `cost_usd` is the sum, and `unknown_costs`, optional, is the number of attempts whose cost is not known. Both are left out for a local run. A run's `ending` is a value from RUN-1's table, and a step's is `closed` or one of those. A run that did not end `finished` also has `step`, the step it stopped at, `message`, everything the text output says about the ending, with any command output, host answer or difference in full, and `next`, the command to run next, each left out where RUN-1 gives none. By ending it also has: `question`, the text asked; `acks`, for `waiting-for-acks` and `commit-failed`, a list of the missing ones, each with `name` and `claim`, optional; `reason`, for `blocked` and `parked`; `kind`, optional, for `blocked`; `failure`, for `out-of-attempts`, with `type` and `output`; `heads`, for `head-moved`, a list with `repo`, `before` and `after`; `saved`, the copy's path, for `plan-changed` and for a `contract-changed` that saved one; and `error`, an error object, for `refused` and `log-failed`. Any run that committed has `uncommitted`, a list of the paths RUN-12 prints, each with `repo` and `path` |
 | `ratchet plan run --check` | `executor`, `warnings`, a list of strings, and for a local executor `engine`, `user_mapping`, `network`, `image` and `context`, the setting. With `approval` set to `eyeball`, also `approval` |
@@ -819,6 +869,17 @@ exits 1 only when a gate fails in the check that comes before the sweep. What
 the sweep finds is a report on the plan's gates, changes no status, and exits 0.
 `ratchet list` exits 0 when it can print the scope, and the problems are shown
 in it.
+
+When the reader of a pipe stops before the output ends, as `head` does, the
+write raises `SIGPIPE`, which ends the process without a message. A shell
+reports that as status 141, so the command has not reported success. This is so
+for standard output and for standard error alike, and is what other command line
+programs do. Any other failure to write the output is reported and exits 1.
+
+A command that runs a gate ends the same way, but only once it has done its
+work (GATE-6). From the start of the gate, such a write does not end Ratchet:
+what was for that stream is dropped, the gate goes on, its rows are written, and
+Ratchet then ends by `SIGPIPE`.
 
 **Reason.** A harness and a script read the exit code before anything else.
 Waiting on a user is the normal end of a step with an ack, and reporting it as
@@ -1256,12 +1317,42 @@ or not (FMT-1): front matter that does not parse, or that holds a near miss of
 `ratchet`, is checked and reported, not skipped. A file that is neither a plan
 nor a `ratchet.json` is skipped without a finding, since a git hook passes every
 staged file. A missing path is printed on standard error and adds no finding,
-since a hook passes deleted paths too.
+since a hook passes deleted paths too. A link to nothing is not missing where
+its name ends in `.md` or is `ratchet.json`. The file that `--workspace` names is
+checked as a settings file whatever its name is, so
+`ratchet check --workspace <file>` shows every problem of it, and a refusal or a
+warning about that file prints this command.
+
+The check never exits 0 for something it was asked to check and did not. With
+paths, a path or anything below it that cannot be read is a failure: it is
+printed on standard error, the other paths are still checked and their findings
+printed, and the command exits 1. A `logs` folder that git cannot answer about is
+a failure of the same kind. These failures are text on standard error with
+`--json` too, so that standard output holds one document. A settings file that
+cannot be read, whether it was given or not, is such a failure, and the paths are
+checked without it. A given path whose name ends in `.md` or is `ratchet.json`,
+and that is no regular file, is a failure too, and what a folder of such a name
+holds is still checked. A folder or a file of
+the scope that cannot be read and was not given is a warning that says it was not
+checked, because a hook must not fail on a file it did not name. The checks that
+such a file could disprove, `dependency-unknown` and `group-near-match`, are then
+reported as skipped, as they are when a file that `--plan` reads for its
+dependencies cannot be read. With no paths, the scope is what was asked for, and
+what cannot be read in it refuses the command. Where the user's file cannot be
+read or has problems, `approval-loosened` is reported as skipped.
 
 A check that needs other plans, such as a dependency's name (ORD-12), reads
 them from the scope found as usual. With paths given and no scope found, the
 files are still checked, and each check that needs the scope is reported once
-on standard error as skipped, naming the ways to give a scope (DIS-1).
+on standard error as skipped, naming the ways to give a scope (DIS-1). Two of
+the files given that have one plan ID are still reported, since they show it by
+themselves, so `duplicate-plan-id` is reported as skipped only beyond the files
+given.
+
+A file given from outside the scope takes the place of the scope's plans with its
+ID before the plans are compared, as the plan of `--plan` does (ID-2), so a
+second checkout of a plan home is checked as the first is. Every finding of the
+file is reported.
 
 The check reads the files in the working tree. A commit that stages only part
 of a file is checked as the working tree has it, which can differ from what is
@@ -1275,10 +1366,20 @@ plans/014-export.md:12: dependency-unknown: depends_on names "016-ledgr", which 
 
 A finding about a whole file prints `path: code: message`, with no line. It
 prints nothing on standard output when there is no finding. It exits 1 when
-there is at least one finding (STA-15), and 0 otherwise. `--json` prints
-`{"findings": [...]}`, each finding with `path`, `line` (optional, left out
+there is at least one finding (STA-15) or a failure, and 0 otherwise. `--json`
+prints `{"findings": [...]}`, each finding with `path`, `line` (optional, left out
 when the finding is about the whole file), `code` and `message`. No findings is
 an empty list.
+
+A path that would climb out of the working directory with `..` is written from
+the root, in findings as in every other output.
+
+Beside a path that has nothing at it, standard error carries a warning when no
+plan was checked because a workspace file lists no folder of plans, and when
+paths are given and the workspace file has problems. A workspace file that lists
+no folder of plans is still checked. With no workspace file, no flag, no path
+and no problem in the user's file, there is nothing to check, and the command is
+refused (DIS-1).
 
 It writes no file, takes no lock, runs no gate, and starts no process other
 than git, which it uses to ask whether a `logs` folder is ignored.

@@ -130,3 +130,21 @@ measured.
 
 **What would settle it.** Sessions with the skill and no hook, checked for
 whether the agent ran `ratchet list` before changing a plan or its code.
+
+## A close that does not cover the step's gate
+
+**Why it matters.** A close is checked against what it says it relied on
+(STA-14). A row written by hand that names nothing, or one pass of a gate with
+two commands, and no ack, is backed and closes the step. Status shows the step
+as closed, and `ratchet check` has no finding.
+
+**Options.**
+
+1. `ratchet check` reports a closed step whose close does not cover the gate as
+   the plan reads now. A step whose gate gained a command after it closed would
+   be reported too, and STA-14 does not check a close against the plan as it is
+   now.
+2. No finding. `ratchet plan verify` and the check before the next run run the
+   gate again (GATE-14).
+
+**What would settle it.** Whether such a row is seen in a record.

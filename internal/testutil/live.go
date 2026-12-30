@@ -57,7 +57,11 @@ func liveCommand(t testing.TB, program string, args ...string) *exec.Cmd {
 
 	env := slices.DeleteFunc(os.Environ(), func(v string) bool {
 		name, _, _ := strings.Cut(v, "=")
-		return name == "PATH" || slices.ContainsFunc(userFolders, func(f struct{ variable, name string }) bool {
+		return name == "PATH" || slices.ContainsFunc(userFolders, func(f struct {
+			variable string
+			name     string
+		},
+		) bool {
 			return f.variable == name
 		})
 	})

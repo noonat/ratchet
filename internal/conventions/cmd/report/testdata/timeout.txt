@@ -1,0 +1,35 @@
+=== RUN   TestHangs
+=== PAUSE TestHangs
+=== CONT  TestHangs
+panic: test timed out after 2s
+	running tests:
+		TestHangs (2s)
+
+goroutine 17 [running]:
+testing.(*M).startAlarm.func1()
+	/go/src/testing/testing.go:2802 +0x354
+created by time.goFunc
+	/go/src/time/sleep.go:215 +0x2d
+
+goroutine 1 [chan receive]:
+testing.tRunner.func1()
+	/go/src/testing/testing.go:1993 +0x445
+testing.tRunner(0x16135506c008, 0x16135503cc58)
+	/go/src/testing/testing.go:2042 +0x123
+testing.runTests({0x5851c6, 0x6}, {0x5851c6, 0x6}, 0x161354f96060, {0x6d07c0, 0x2, 0x2}, {0xc2c484d398fbf9c3, 0x7737c493, ...})
+	/go/src/testing/testing.go:2583 +0x505
+testing.(*M).Run(0x161355040140)
+	/go/src/testing/testing.go:2443 +0x6ac
+main.main()
+	_testmain.go:48 +0x9b
+
+goroutine 7 [sleep]:
+time.Sleep(0x34630b8a000)
+	/go/src/runtime/time.go:363 +0x165
+hidden.TestHangs(0x16135506c248?)
+	/hidden/a_test.go:3 +0x25
+testing.tRunner(0x16135506c248, 0x592ee8)
+	/go/src/testing/testing.go:2036 +0xea
+created by testing.(*T).Run in goroutine 1
+	/go/src/testing/testing.go:2101 +0x4c5
+FAIL	hidden	2.005s

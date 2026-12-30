@@ -12,9 +12,12 @@ can fail at all.
 
 **Requirement.** A step's gate is the plan's gate commands followed by the
 step's own, with a repeat of the same command in the same repository and
-directory dropped. One function resolves a step's gate. Closing, the `gate`
-command, listing and JSON output all call it, and it returns an error when the
-gate cannot be read, which every caller must handle.
+directory dropped. A command with no `repo` runs in the plan's one repository.
+Its directory is compared and recorded as a cleaned path from that repository's
+root, `.` for the root, so `./app` and `app` are one directory. The first of two
+repeats is kept, with its timeout. One function resolves a step's gate. Closing,
+the `gate` command, listing and JSON output all call it, and it returns an error
+when the gate cannot be read, which every caller must handle.
 
 **Reason.** When two parts of a tool each work out which commands a step needs,
 they eventually disagree, and a listing then shows a gate that the close does
@@ -37,11 +40,40 @@ command, the `timeout` in its repository's `ratchet.json` (GATE-15), and 20
 minutes. When the timeout passes or the caller cancels, Ratchet stops the
 process group in the order ENG-17 gives, `SIGTERM` and then `SIGKILL`, and
 reports the command as timed out or canceled. A timeout is a failure. A cancel
-fails the close and is not recorded (STA-2).
+fails the close and is not recorded (STA-2). Ratchet writes `--` between `-c`
+and the command, so that the shell does not read a command that starts with a
+dash as its own option.
+
+The shell that leads the process group does not run the command itself. It runs
+a second `sh`, the same program, which does, and then exits with its status. So
+a command that a signal ends is reported with exit 128 and the signal's number,
+and Ratchet's narration names the signal. A command that ends itself with
+`kill 0` gives 143. The first shell catches `HUP`, `INT`, `QUIT`, `TERM`,
+`USR1`, `USR2`, `PIPE` and `ALRM`, so a command that traps or ignores one of
+them and sends it to its group does what it does under `sh` alone.
+
+One thing differs from `sh` alone: `$$` is not the process group's ID. `kill --
+-$$` finds no group, so `(false || kill -- -$$); echo ok` passes where it would
+be killed. A command signals its group with `kill 0`.
+
+A command that leaves processes running when it exits has them stopped, and the
+result and the narration give their process IDs. A command that exits 0 still
+passes. This finds them by the mark ENG-17 describes, so it has that rule's
+limits.
 
 A command that the shell cannot find (exit 127) or cannot execute (exit 126)
 is reported as a broken gate, apart from an ordinary failure. It still fails
-the close.
+the close. A command that could not start, such as one whose folder is missing
+(DIS-6) or one with no `sh` on the `PATH`, is reported as a broken gate too, and
+so is a command of only blank lines, comments and line continuations, which the
+shell exits 0 for.
+
+A command gets the environment of the process that runs the gate, so settings
+there can change what it checks: `MAKEFILES` adds rules to every `make`,
+`SHELLOPTS=noexec` makes `bash` run nothing, and a variable given on an outer
+`make`'s command line can override one in a Makefile. Ratchet removes only the
+`make` variables ENG-17 names. Removing the rest would also remove settings
+that a project's commands need.
 
 A command that exits 0 while a repository its gate runs in changes, so that the
 fingerprints before and after differ, has failed too (STA-2). The close also
@@ -49,7 +81,29 @@ fails, with no failed command, when a repository's fingerprint after the last
 command differs from that of a pass the close would rely on. No row records a
 failure then, so the step keeps the status it had. In both cases the output
 names the repository and the changed paths, says to run `ratchet done` again,
-and says that a file the gate writes on every run belongs in `.gitignore`.
+and says that a file the gate writes on every run belongs in `.gitignore`. When
+a fingerprint could not be taken instead, the output names the repository and
+why, and says nothing of `.gitignore`.
+
+Each repository of a gate is fingerprinted once before the first command starts
+and once after the last one ends, and every command that runs records those two.
+So a change that is still there at the second fingerprint fails each command of
+the run that exited 0, also one in another repository or directory, and its
+outcome is `failed` with `exit` 0. The second fingerprint is the last check of
+the files. A close records it and relies only on passes that match it, and a
+later change shows as a difference from the record.
+
+The second fingerprint is taken only when a command ran to its end. When every
+pass was reused, or a cancel ended each command that ran, the first is the only
+one. After a cancel, git has 10 seconds for the second fingerprints, taken side
+by side, and for the list of changed paths. A fingerprint that it has not taken
+by then is `null` in the rows. A command that exited 0 then has no row, as a
+canceled one has none, and its outcome is `canceled`, unless a repository that
+was fingerprinted has changed, which fails it as above. Whether it passed cannot
+be told, and a row with a `null` would be a failure that ends the acks already
+given (STA-4). A command that failed keeps its row, with the `null`. The 10
+seconds are a judgment. Waiting for the repository's gate timeout was not chosen,
+because the caller has asked for the command to end.
 
 **Reason.** Ratchet stops the whole process group because a gate command is
 often a pipeline with children, such as a test run piped through `tee`. If only
@@ -57,6 +111,28 @@ the shell is killed, the children keep the output pipe open, so the caller never
 returns. The shell on Linux forks for a single command too. An earlier runner
 that killed only the shell therefore hung whenever a gate was canceled on Linux,
 while its tests passed on macOS.
+
+A shell replaces itself with the last program of its command. `setsid` run by
+the leader of a process group forks, and its parent exits 0 at once, so
+`setsid false` passed while `false` ran on until the cleanup stopped it. With a
+shell of Ratchet's as the leader, `setsid` does not fork, and the command's
+status is its program's. The cost is that a signal that ends the command shows
+as an exit code. Reading the signal from the second shell would take a second
+channel between the two, which a command could write to.
+
+A shell that leads a group and does not catch a signal that the command handles
+ends by it, and the command fails though it passes under `sh`. The signals
+caught are those that end a shell and that a script sends on purpose. `KILL`
+cannot be caught. Making the second shell the group's leader would keep `$$` as
+the group's ID and bring back the failure with `setsid`, which forks exactly
+when its caller leads the group.
+
+A command that asks to detach still exits 0, as under `sh` alone: `&`,
+`setsid --fork`, and a `setsid` run by another one, as in `setsid setsid false`
+or `setsid sh -c 'setsid false'`. No shell around the command can change that.
+The result says what was still running and was stopped, which leaves out work
+that had already ended. Failing such a command was not chosen, because a test
+suite that leaves a helper process behind has still passed.
 
 The timeout is set per command and per repository because a fixed limit of 5
 minutes was tried and did not fit. One project had a suite that needed between 5
@@ -66,6 +142,12 @@ the timeout once in the repository file instead of in every plan. The 20-minute
 fallback is a judgment, not a measurement: long enough for a full suite on a
 loaded machine, and short enough that a user notices a hung command in the same
 sitting.
+
+The fingerprints are shared because one for each command would start git's
+processes again for every command (ENG-13), and because commands in different
+directories run at once (GATE-3), so a change cannot be assigned to one of them.
+Taking another fingerprint while the close writes was not chosen: it would hold
+the lock for as long as git takes, and files can change just after it too.
 
 A pass during which files changed proves nothing about the files as they are now
 (GATE-7). A gate that formats code changes files on its first run and none on
@@ -78,7 +160,7 @@ this way.
 
 **Acceptance.**
 - `sh -c 'sleep 100 | cat'` canceled after one second returns within two
-  seconds, and no `sleep` process is left.
+  seconds of the cancel, and no `sleep` process is left.
 - A command with `timeout: 1s` running `sleep 5` is reported as timed out.
 - A repository whose `ratchet.json` sets `timeout` to 2 seconds times out a
   `sleep 5` gate that sets no `timeout`, while a gate in that repository with
@@ -92,12 +174,25 @@ this way.
 Each group runs its commands one after another, and a failure ends that group
 only. The groups run concurrently, so a single gate run shows the failures of
 every group. Ratchet reports results in the order the gate declares its
-commands.
+commands. Two paths that lead to one directory, as through a link, are one
+group, also when part of the path does not exist yet. After a cancel, a command
+that had not started is reported as canceled, and one that follows a failure in
+its group as not run.
+
+A command whose pass is reused (GATE-7) is reported as reused whatever happens
+in its group, because that is decided before any command starts. It does not end
+its group, and a failure or a cancel before it does not change its result. The
+commands of the group that have to run keep their order.
 
 **Reason.** A command may need an earlier one in the same directory, such as a
 build that needs installed dependencies, so its result after a failure would
 mean nothing. Commands in two repositories rarely depend on each other, and
 running them in sequence added their times together.
+
+A reused pass was recorded for these files, so an earlier failure in the group
+says nothing about it. The cost is that a reused command, such as an install of
+dependencies into an ignored folder, does not run again for a later command that
+needs its output. `ratchet gate` runs all of them (GATE-6).
 
 **Acceptance.**
 - Two commands in two directories each wait until the other has created a file.
@@ -120,11 +215,39 @@ workspace sets `logs` (see [discovery.md](discovery.md), DIS-4), the output of
 every gate run is written there, up to the caps, names and retention GATE-16
 gives.
 
+A line ends at a line feed, at a carriage return, or when its command ends, and a
+split does not fall inside a UTF-8 character. Lines that are delivered, logged
+or returned to the worker are escaped as AGC-12 says, and so is each byte that
+is not UTF-8. A tab is kept. In delivered lines and in the log, a sequence that
+sets colors or weight (`ESC [ ... m`) is kept too, and such a line ends by
+resetting them. The output returned to the worker has no such sequences.
+
+A command never waits for the reader of its output. Lines that the reader has
+not taken are held, up to 8 MiB, counting 128 bytes for each line beside its
+text, and past that, lines are left out and a narration line in their place
+gives their number. When the gate has ended and its log has all of them, a
+narration line says so. After a cancel or a timeout, Ratchet stops waiting for
+a reader that has not taken a line for 2 seconds, and after a cancel it waits
+no longer than 2 seconds in all. The result counts each command's undelivered
+lines. The log has every line, up to its caps.
+
 **Reason.** Output is streamed so that a user watching a slow gate can see it
 working. An agent that gets a failure needs the lines that say why, and a
 failing test runner prints its summary last. An unterminated last line is
 delivered because panics and prompts often end that way. A very long line is
-split because a line reader with a fixed buffer would fail the whole run.
+split because a line reader with a fixed buffer would fail the whole run. A
+carriage return ends a line so that a progress bar, which writes no line feed
+until it is done, is seen as it moves.
+
+A gate's output is whatever the code under test prints, so it is not trusted in
+a terminal. Colors are kept because test runners mark failures with them, and
+they change nothing but how text looks. The worker reads the returned output as
+text, where the sequences are noise and a cut could fall inside one.
+
+A reader that stalls, such as a pipe nobody reads, would block the command that
+is writing to it, hold up the other directories, and leave a cancel waiting.
+Holding every line without a limit was not chosen, because a command that
+prints in a loop would use all memory.
 
 Standard output and standard error are read at the same time, so their order
 relative to each other is not kept. The tag is kept because consoles color the
@@ -156,10 +279,16 @@ these cases that applies to one of them:
 - the step is not waiting for acks (STA-4). The refusal names
   `ratchet done <step>`.
 
-When files changed after the pass, the last ack runs the gate again. If the
+An ack that is not the last writes its row and runs nothing. When files changed
+after the pass, the last ack runs the gate again. If the
 close fails, Ratchet writes the gate rows and no `ack` row, prints the failure
 as `ratchet done` does, and exits 1. When a command failed, the step is then
 working, and the acks given before the failure no longer count (STA-4).
+
+Known limit: an ack counts until a reopen or a failed gate. One given before a
+change of the files, of the gate or of the wording of its claim still counts
+when the gate then passes. An `ack` row holds the name alone, and voiding it by
+fingerprint would make a status need git (STA-12).
 
 **Reason.** A user asked for an ack should be judging work that already passes
 its checks. A user who acks first and then finds the tests failing has wasted
@@ -194,6 +323,40 @@ refused, and the refusal prints the `ratchet gate` command for the todo's step.
 When neither the plan nor the step has a gate command, it says that nothing was
 run.
 
+The gate of a parked plan is refused (STA-7), and that of a closed or blocked
+step runs. The command exits 0 when every command passed on files that stayed as
+they were, or when there is none, and `passed` is then true. It exits 1 when a
+command failed, files changed, the gate was canceled or its results could not be
+recorded. Each line of a command's output goes to standard error as it arrives,
+written `<number>| <text>`, where the number is the command's place in the gate,
+from 1, and a line of Ratchet's own is written `ratchet: <text>`. The result goes
+to standard output when the gate has ended. `SIGTERM` cancels the gate (GATE-2),
+and so do `SIGINT` and `SIGHUP`, unless Ratchet was started with that one
+ignored, as `nohup` starts it with `SIGHUP`. An ignored `SIGTERM` cancels too,
+because Go does not say that it was ignored.
+
+A reader of standard output or standard error that goes away, as `head` does,
+does not stop the gate, and `ratchet done` treats its gate the same way. The
+commands are in process groups of their own, so ending at that write would leave
+them running and their rows unwritten, and whether it did would depend on when a
+command printed. Output for the closed stream is dropped, the other stream and
+the log still get theirs, the rows are written, and Ratchet then ends by
+`SIGPIPE`, which a shell reports as status 141 (AGC-14).
+
+`passed` in the JSON document is what the commands gave. Its `error` says why
+the command did not succeed: why the results are not in the record, or else
+`gate-failed`. A canceled gate has `passed` false and no `error`, unless its
+results could not be recorded.
+
+No lock is held while the commands run (CON-6), so the rows are added to the plan
+as it is when they end. They are written when the step was closed, its todos or
+gate block were edited, or the plan was parked in the meantime, because the
+commands did run. Nothing is written when the step was removed or retitled, the
+plan's file was renamed or removed, another plan is at its path, or the plan
+cannot be read. The command then says that the gate's commands ran and that
+their results are not in the record, and exits 1. A moved plan is not searched
+for by its ID.
+
 **Reason.** Agents run the checks by hand before declaring a step done, and then
 the close runs them again. In a survey of 52 transcripts, an agent had run the
 same checks by hand at most three commands before the close in 78 of 162 closes.
@@ -224,17 +387,48 @@ and the script was removed.
 
 **Requirement.** When `ratchet done`, a step's last ack or a recheck of closed
 steps (GATE-14) checks a gate, it uses an earlier recorded pass of a command
-only when both of these hold:
+only when all of these hold:
 - a `gate` row in the plan, for any step, records a pass of the same command in
   the same repository and directory, and no later row for that command,
   repository and directory records a failure
+- the run of that row started in a later second than the one in which any
+  failure of that command, repository and directory that is recorded above it
+  ended. A run started `ms` before its row's `at`
 - for each repository that any command of the gate runs in, the fingerprints in
   that row, taken before and after the run, both equal the current one. A
   repository missing from either map counts as not equal.
 
-If either is false, or Ratchet cannot take a fingerprint, it runs the command. A
+If any is false, or Ratchet cannot take a fingerprint, it runs the command. A
 `close` or `checked` row names each pass it used by the step and time of its
 `gate` row, and marks the ones it reused (STA-2).
+
+A fingerprint that cannot be taken now means that no command of the gate is
+reused, also when the row holds `null` for that repository too: two nulls make a
+row a pass (STA-2) and say nothing about the files. A failure is any `gate` row
+that is not a pass by STA-2, so a run during which any repository in its maps
+changed is one. The rows can be of any step, one that the plan no longer has
+included, and any pass below the latest failure can be the one that is used, not
+only the latest pass. A plan with a row that cannot be read is unreadable
+(FMT-11), and no pass of it is used. A pass has no age limit. A command whose
+directory is not there is run, and is not reused (DIS-6), because a fingerprint
+holds no empty directory.
+
+The rule on times only ever refuses a pass that the order of the rows would
+allow. Known limits of it:
+- A failure and a pass in the same second count as overlapping, so a command
+  that is run again at once after a failure runs one more time.
+- A failure whose `at` is ahead of the clock, from a wrong clock or a hand edit,
+  stops every reuse of its command until a run starts after that time. The row
+  stays in the record, so one far in the future stops reuse for good unless the
+  row is corrected by hand. Ratchet does not say that this is the reason.
+- A clock that is moved forward during a run, or a failure recorded on a machine
+  whose clock is behind, can hide an overlap, and the pass is then reused as the
+  order of the rows allows.
+
+Known limit: only the files before the first command and after the last one are
+compared. A file that is changed and put back while the gate runs gives the same
+two fingerprints, and the pass is recorded, although a command can have read the
+changed file. A longer gate leaves a longer time for this.
 
 When one command fails a close, Ratchet still records the passes of the others,
 so the next attempt runs only the commands that failed or did not run.
@@ -246,6 +440,17 @@ while the gate was running. Without that, the run would count as a pass for a
 tree the gate never saw. The pass covers every repository in the gate, not only
 the command's own, because a command reads files outside its own directory. For
 example, when two tools share one Go module, one tool's tests compile the other.
+
+An older pass can be used because two steps can share a command and run the
+rest of their gates in other repositories, so the latest pass can lack a
+repository that an older one has.
+
+The times are compared because two gates can run the same command at once. A
+failure that one records while the other is still running is above the row of
+the other's pass, so the order of the rows says that the pass is the later
+result, and the failure would be hidden from every later close. The close of the
+gate that passed stands, since its own rows prove it (STA-14). Comparing whole
+seconds is coarse because `at` is to the second.
 
 A later failure voids every earlier pass of the same command, whatever the files
 were. On the same files, the two results show that the command does not pass
@@ -278,6 +483,8 @@ self-hosted models, and Ratchet's loop gives those no tool that writes the plan.
   a `checked` row naming the first step's pass, and leaves it waiting for acks.
 - Two closed steps share a gate command, and their gates run in different
   repositories. A recheck with nothing changed runs no command.
+- A failure of a command is recorded while a gate that runs it is under way, and
+  that gate passes. The next close runs the command.
 
 **Rejected.**
 - **Copying a reused pass into a new `gate` row for the step.** The record would
@@ -304,6 +511,39 @@ repository's index to a temporary file, adding every file to that copy, and
 writing a tree from it. The real index, the history and the working files are
 unchanged. Ratchet cannot take a fingerprint when a submodule contains changes
 of its own, so it never reuses a pass of a gate that runs in that repository.
+The same holds for any repository inside the work tree, and one with no changes
+of its own counts by the commit it has checked out. There is also no fingerprint
+outside git, before the first commit, while the index has unmerged paths, or
+when a file of the index cannot be reached, such as one in a folder without the
+search permission, because git would keep its old content.
+
+A submodule that is not checked out, with an empty folder or none, is left out of
+the tree, so the fingerprint differs from the one with it checked out, and a pass
+can be reused in either state. The tree of a submodule cannot show that one of
+its own submodules is not checked out, so that counts as a change of the outer
+one, and there is no fingerprint.
+
+A file that is on disk counts, though the index says to pass over it: in the
+copy, Ratchet replaces an entry marked assume-unchanged or skip-worktree with one
+that holds no file times or size, so that git reads the file. Clearing the mark
+alone is not enough, because git compares times in whole seconds and does not
+protect a marked entry that was edited in the second it was added. A file that is
+not on disk and has the second mark stays as the index has it, as in a sparse
+checkout.
+
+A submodule's files are read the same way, and its changes are found by
+comparing that tree with the commit it has checked out. A submodule's index is
+not written either. Adding the files makes git run a status inside each
+submodule, so every command of a fingerprint leaves the optional locks alone.
+
+The settings that hide an edit or change what is written are overridden while
+the fingerprint is taken: the file system monitor, the untracked cache, the
+split index, `core.safecrlf`, `core.ignoreStat`, `core.trustctime`,
+`core.checkStat`, `core.fileMode` and `core.symlinks`. The last two are set to
+true, so that a change of mode and a file that replaced a link are seen. No hook
+runs. The ignore rules of the repository and of the user's `core.excludesFile`,
+and the attributes, filters and line-ending conversion, apply, because they say
+what its files are.
 
 **Reason.** Untracked files count because a new test file that is not yet
 tracked must void a pass. Ignored files do not, because most of them are caches
@@ -315,9 +555,22 @@ out because Ratchet writes each pass into it, and with the plan in a code
 repository, that write would void the pass it records. A write to another plan
 in the same repository still voids it, and the gate runs again.
 
+An unmerged path has no one content, and adding the file would put the conflict
+markers in the tree as if they were its content.
+
+Measured on 10,000 files of 4.7 KB on a memory file system, a fingerprint takes
+39 ms when the index is current, the first time and the second. It takes 215 ms
+when the recorded time of every file is out of date, and 75 ms with 1,000 more
+files untracked. Ratchet never writes the real index, so it pays those again
+each time, until a git command of the user's refreshes the index.
+
 The cost: the fingerprint does not detect a change to an ignored file that a
-command reads (such as an environment file or a generated bundle), to the
-environment, or to tool versions. After such a change, run `ratchet gate` again.
+command reads (such as an environment file or a generated bundle), to a file in a
+repository that no command of the gate runs in, to the environment, or to tool
+versions. It is a tree of files, so it also leaves out `HEAD`, the index, the
+history and empty directories: a command such as one that checks that
+`git status --porcelain` prints nothing is reused after a commit or a `git add`.
+After such a change, run `ratchet gate` again.
 
 **Acceptance.**
 - Fingerprinting leaves `git status`, the index file's bytes and `HEAD`
@@ -326,6 +579,13 @@ environment, or to tool versions. After such a change, run `ratchet gate` again.
   each change the fingerprint. Editing an ignored file does not.
 - A repository with a modified submodule reports that its fingerprint cannot
   be taken.
+- A repository with an unmerged index reports that its fingerprint cannot be
+  taken, and the index is unchanged.
+- Editing a file that is marked assume-unchanged or skip-worktree changes the
+  fingerprint.
+- Fingerprinting leaves a submodule's index file's bytes unchanged.
+- A submodule that is not checked out gives another fingerprint than the same
+  one checked out, and one inside another submodule gives none.
 
 ### GATE-9. Output marks every reused pass
 
@@ -665,6 +925,12 @@ The time is UTC, written `20261224T153012Z`, and the hex digits are random, so
 two gates started in the same second do not collide. Each run of an executor
 writes `runs/<plan ID>/<time>-<4 hex>.jsonl` (RUN-13).
 
+A gate run in which every command reuses a pass runs nothing and writes no log.
+In a log of a run that reuses only some, the first line still names every
+command, and the last gives the reused ones the outcome `reused`. The last line
+is written when the commands end, before the second fingerprint, so a command
+that failed only because files changed (GATE-2) is `passed` there.
+
 A gate log opens with one JSON line holding the plan's ID and path, the step's
 ID and title, the commands in order with their repositories and directories,
 `by` and `via` (STA-3), the process ID and the start time. Each line of output
@@ -680,6 +946,21 @@ reader that finds no closing line tries a shared lock without waiting. If it
 gets the lock, the gate was interrupted, by a kill or a machine that stopped,
 and a listing and the detail view never call it failed. If it does not, the gate
 is still running.
+
+A gate that ended and could not write its closing line, as on a full disk, also
+reads as interrupted, because the file cannot show the difference. Its result
+and its output say that the log is incomplete. A panic in a caller that is
+reading the gate's output, while commands still run, leaves no closing line
+either.
+
+The log and the folders Ratchet makes for it can be read by the user only
+(modes 0600 and 0700), because a command can print secrets. A link to the logs
+folder is followed. Below it, `gates` and each plan's folder must be folders: a
+link there makes the log fail, and pruning does not go through it. The logs
+folder has to be readable by the user: one that can only be written and
+searched, mode 0300, gets no log, and the gate reports it. When the gate ends
+and the log's path no longer leads to the file it wrote, as after `rm -rf`, the
+result has no path and says that the log is incomplete.
 
 Lines are written as they arrive and are not buffered past the end of a line,
 so another tool can follow the file while the gate runs.
@@ -700,7 +981,8 @@ and `runs/` whose names give a time older than the workspace's `log_days`
 setting, 30 by default. `0` keeps every file. It removes only files whose names
 match the two patterns above, and never the newest run log for each plan path,
 which a crashed, paused or stopped run resumes from (CON-9). A removal that
-fails is noted on standard error and changes nothing else. A gate run whose log
+fails is noted on standard error and changes nothing else. A log whose gate
+holds its lock is not removed. A gate run whose log
 has been removed has no `log` field in JSON.
 
 **Reason.** A user who starts a gate in a terminal, and an agent or a second

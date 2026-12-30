@@ -1,0 +1,33 @@
+=== RUN   TestWaits
+=== PAUSE TestWaits
+=== CONT  TestWaits
+    testing.go:1712: race detected during execution of test
+--- FAIL: TestWaits (1.00s)
+==================
+WARNING: DATA RACE
+Read at 0x00c00018c058 by goroutine 12:
+  hidden.TestStarts.func1()
+      /hidden/a_test.go:21 +0x38
+
+Previous write at 0x00c00018c058 by goroutine 11:
+  hidden.TestStarts.func1()
+      /hidden/a_test.go:21 +0x4a
+
+Goroutine 12 (running) created at:
+  hidden.TestStarts()
+      /hidden/a_test.go:19 +0xaa
+  testing.tRunner()
+      /go/src/testing/testing.go:2036 +0x21c
+  testing.(*T).Run.gowrap1()
+      /go/src/testing/testing.go:2101 +0x38
+
+Goroutine 11 (finished) created at:
+  hidden.TestStarts()
+      /hidden/a_test.go:19 +0xaa
+  testing.tRunner()
+      /go/src/testing/testing.go:2036 +0x21c
+  testing.(*T).Run.gowrap1()
+      /go/src/testing/testing.go:2101 +0x38
+==================
+FAIL
+FAIL	hidden	1.012s

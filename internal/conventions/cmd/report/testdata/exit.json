@@ -1,0 +1,19 @@
+{"Time":"2026-12-27T15:15:17.391631345-08:00","Action":"start","Package":"hidden"}
+{"Time":"2026-12-27T15:15:17.393382011-08:00","Action":"run","Package":"hidden","Test":"TestExits"}
+{"Time":"2026-12-27T15:15:17.393389505-08:00","Action":"output","Package":"hidden","Test":"TestExits","Output":"=== RUN   TestExits\n"}
+{"Time":"2026-12-27T15:15:17.393405955-08:00","Action":"output","Package":"hidden","Test":"TestExits","Output":"=== PAUSE TestExits\n"}
+{"Time":"2026-12-27T15:15:17.393408701-08:00","Action":"pause","Package":"hidden","Test":"TestExits"}
+{"Time":"2026-12-27T15:15:17.393411616-08:00","Action":"run","Package":"hidden","Test":"TestPasses"}
+{"Time":"2026-12-27T15:15:17.393414-08:00","Action":"output","Package":"hidden","Test":"TestPasses","Output":"=== RUN   TestPasses\n"}
+{"Time":"2026-12-27T15:15:17.393416675-08:00","Action":"output","Package":"hidden","Test":"TestPasses","Output":"=== PAUSE TestPasses\n"}
+{"Time":"2026-12-27T15:15:17.393418799-08:00","Action":"pause","Package":"hidden","Test":"TestPasses"}
+{"Time":"2026-12-27T15:15:17.393421384-08:00","Action":"cont","Package":"hidden","Test":"TestExits"}
+{"Time":"2026-12-27T15:15:17.393423738-08:00","Action":"output","Package":"hidden","Test":"TestExits","Output":"=== CONT  TestExits\n"}
+{"Time":"2026-12-27T15:15:17.393427786-08:00","Action":"cont","Package":"hidden","Test":"TestPasses"}
+{"Time":"2026-12-27T15:15:17.39343003-08:00","Action":"output","Package":"hidden","Test":"TestPasses","Output":"=== CONT  TestPasses\n"}
+{"Time":"2026-12-27T15:15:17.393432324-08:00","Action":"output","Package":"hidden","Test":"TestPasses","Output":"    a_test.go:19: a log line\n"}
+{"Time":"2026-12-27T15:15:17.393437554-08:00","Action":"output","Package":"hidden","Test":"TestPasses","Output":"--- PASS: TestPasses (0.00s)\n"}
+{"Time":"2026-12-27T15:15:17.594586054-08:00","Action":"output","Package":"hidden","Test":"TestPasses","Output":"about to exit\n"}
+{"Time":"2026-12-27T15:15:17.595242962-08:00","Action":"pass","Package":"hidden","Test":"TestPasses","Elapsed":0}
+{"Time":"2026-12-27T15:15:17.595275933-08:00","Action":"output","Package":"hidden","Output":"FAIL\thidden\t0.203s\n"}
+{"Time":"2026-12-27T15:15:17.595297533-08:00","Action":"fail","Package":"hidden","Elapsed":0.204}

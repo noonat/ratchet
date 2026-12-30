@@ -76,15 +76,47 @@ form, and are not the hashes ID-3 computes from the text shown.
 lines on the file's first lines. The front matter holds `ratchet`, the format
 version, and `plan`, the plan's ID. This document defines version 1. Ratchet
 writes `ratchet` as the first key, and reads it anywhere in the front matter.
+A UTF-8 byte order mark at the start of the file is skipped, so a file from an
+editor that writes one is still a plan.
 
 A Markdown file without front matter, or whose front matter has no `ratchet`
 key, is a document and not a plan. Exception: a file whose front matter holds
-any other Ratchet key, or a near miss of `ratchet` (FMT-2), is treated as a plan
-with an error, so an intended plan is never silently left out.
+any other Ratchet key, or a misspelling of `ratchet`, is treated as a plan with
+an error, so an intended plan is never silently left out. A misspelling here is
+one edit away, a swap of two neighboring letters counting as one, or differs in
+case and separators alone. Two edits, which is
+enough for a suggestion (FMT-2), is not enough here: `matches`, `patches` and
+`watches` are each two edits from `ratchet`, and an ordinary note can use them.
+A plan with a worse misspelling of `ratchet` still has its `plan` key.
+
+Only the top-level keys of the front matter decide this, whatever their values
+hold, so a note with a YAML tag or anchor in some value stays a document. In
+these cases the keys cannot be read that simply:
+- Front matter that is not valid YAML makes the file a plan with an error.
+- When the first YAML document parses and a `...` or `---` line inside the
+  front matter is followed by more, the keys of the first document decide. In a
+  plan the rest is an error.
+- When a first line of `---` has no second one, the lines after it, up to the
+  first blank line and at most 100 of them, are read as YAML, leaving off any at
+  the end that are not. If they hold a key that would make the file a plan, it
+  is a plan with an error saying the front matter is not closed. Otherwise the
+  `---` is a thematic break and the file is a document.
+- When the front matter, closed or not, gives no mapping, a line that starts
+  with `ratchet:` or `plan:`, among the first 100, makes the file a plan with an
+  error. That covers `ratchet:1`, which YAML reads as text, and a mistake above
+  the first key. The same holds for an unclosed front matter of which only the
+  lines above a mistake parse. A blank line right after an unclosed `---` leaves
+  a document, and so does a first line such as `--- # plan`, which is not a
+  `---` line.
+
+The value of `ratchet` is a whole number written in decimal digits without
+quotes. `"1"` is an error, as `one` is.
 
 A plan whose version is higher than the running Ratchet supports is listed with
 an error naming both versions, and Ratchet refuses to start, finish or close
-anything in it. The version is raised only by a format change that an older
+anything in it. That is the plan's only front matter error, because a newer
+format can have keys and values that this one does not know. The version is
+raised only by a format change that an older
 Ratchet would read wrongly. When Ratchet writes something only a newer version
 can read, it raises the file's version in the same write (FMT-13).
 
@@ -163,7 +195,8 @@ usually do.
 An unknown key is an error that gives the key and its line, and suggests the
 nearest known key when the unknown one is a near miss. A near miss, meaning a
 key close enough to get a suggestion, equals a known key once case and
-separators are ignored, or can be turned into one by at most two edits.
+separators are ignored, or can be turned into one by at most two edits. A swap
+of two neighboring letters is one edit.
 
 Values are checked as strictly as keys, in front matter and in the step block
 (FMT-9). Each of these is an error that gives the key and its line:
@@ -173,7 +206,28 @@ Values are checked as strictly as keys, in front matter and in the step block
   `after_landing` set to anything but `true` or `false`
 - an empty or all-blank `run`, which the shell would pass while checking
   nothing
-- an ack name listed twice in one step.
+- an empty or all-blank `repo`, `dir`, `group`, ack `name` or `claim`, or
+  entry of `repos`, `files`, `reads` or `depends_on`. It is not read as a key
+  that was left out
+- an ack name listed twice in one step, or a name listed twice in `repos`
+- a `timeout` that is not a Go duration above zero, such as `90s` or `10m`. A
+  bare number is refused, because its unit would be a guess
+- a `dir`, or a path in `files` or `reads`, that is absolute or leaves its
+  repository through `..`. Ratchet compares the text and reads no disk here
+- a YAML tag, anchor or alias, which includes a value that starts with `!`,
+  `&` or `*` without quotes. YAML reads `run: ! grep -q x` as the text
+  `grep -q x`, so the gate would pass when it should fail
+- a second YAML document, after a `---` or `...` line. A YAML decoder reads the
+  first one, so any gate after the marker would be left out.
+
+A plan that has a gate, `files` or `reads` anywhere and names no repository has
+one error for it, at the first line that needs one. It is an error of the front
+matter, which lacks the key (FMT-10).
+
+A `#` after a space starts a YAML comment, and comments are allowed, so quote a
+command that holds one: `run: grep -q #x f` without quotes is the command
+`grep -q`. Quote a command with a comma in a list written in brackets too:
+`gates: [go test -run a,b]` is two gates.
 
 **Reason.** If Ratchet ignored a misspelled key, the gates under it would never
 run. In one measured case, the gate key of a plan was misspelled by one letter,
@@ -235,7 +289,8 @@ way.
 ### FMT-5. A step is a level-2 section that contains a todo
 
 **Requirement.** Each level-2 heading opens a section, which runs to the next
-level-2 heading, or to the end of the plan. A section with at least one todo is
+level-2 heading, or to the end of the plan. A heading inside a list item or a
+block quote opens no section. A section with at least one todo is
 a step. A section with none is prose. Prose sections never block a start, never
 need closing, and are skipped by every ordering rule. List items before the
 first level-2 heading are ignored.
@@ -269,9 +324,9 @@ checkbox there is reported because no count would include it.
 
 ### FMT-6. A checkbox at the start of a list item makes it a todo
 
-**Requirement.** A list item, under any list marker, is a todo when the text of
-its first block starts with `[` + mark + `]` and then a space or tab. The marks
-and states are:
+**Requirement.** A list item, under any list marker, is a todo when its first
+block is a paragraph whose text starts with `[` + mark + `]` and then a space or
+tab. The marks and states are:
 
 | Mark | State | Closed |
 | --- | --- | --- |
@@ -280,10 +335,43 @@ and states are:
 | `x`, `X` | done | yes |
 | `-` | skipped | yes |
 
-Ratchet writes only space, `/`, lowercase `x` and `-`. Any other mark, such as
-`[?]`, makes the line plain text, and Ratchet warns about it, naming the line.
+Ratchet writes only space, `/`, lowercase `x` and `-`. Text that was meant as a
+checkbox and is not one makes the line plain text, and Ratchet warns about it,
+naming the line, as `unknown-mark`:
+
+- brackets that hold at most one character once blanks are trimmed, with any
+  other mark, such as `[?]`, `[]`, `[ x]` or two spaces, followed by a blank or
+  by nothing
+- a mark followed by nothing, as in `[ ]` alone on a line, or by a blank that is
+  not a space or tab, such as a no-break space
+- a list item whose first block is a heading or a table that starts with such
+  brackets, as a line of dashes under a todo makes it
+- a list item that starts with a link reference definition, when what follows
+  starts with such brackets or with a correct mark, because the task list
+  extension draws no checkbox after a definition
+
+Nothing in the Decisions section is warned about this way, because no item there
+is a todo (FMT-5).
+
+A mark with its text against it, as in `[x]text`, is warned about too, unless
+`(`, `[` or `:` follows the bracket, as in `[x](url)`. Other brackets with text
+against them, as in `[1]text`, are not warned about. Neither are brackets that a link reference definition makes into a link,
+or items above the first level-2 heading, which are never counted (FMT-5).
 
 A checkbox in a list inside a block quote is not a todo.
+
+A list right below a line such as `<details>` or `<div>`, with no blank line
+between, is part of an HTML block in CommonMark and gives no todo. A line of
+such a block that would be a todo is reported as `unknown-mark`, in every
+section but Decisions. The warning says to put a blank line above the list, or
+for a block that starts at `<pre>`, `<script>`, `<style>` or `<textarea>`, which
+only the closing tag ends, to move the list out of the element. A line inside an
+HTML comment is not reported, because a comment is how a todo is left out on
+purpose.
+
+A step with such a line in its section cannot be closed. `ratchet done` on it
+is refused before anything runs, and the refusal names each line. The same refusal applies
+at the write when the line was added while the gate ran.
 
 A todo's text, for display and for IDs, is its first block as rendered: inline
 markup is removed, so a link keeps its words and loses its URL, an image keeps
@@ -293,7 +381,9 @@ its alt text, and inline HTML is dropped.
 that draws checkboxes supports them. There is no common standard for in progress
 or skipped. `/` was kept for in progress after other marks were tried and none
 worked better. An unknown mark gets a warning because a mistyped one would
-otherwise turn a todo into plain text that nothing tracks.
+otherwise turn a todo into plain text that nothing tracks. A close is refused
+for the same reason, and a warning would come too late, since it would be read
+after the step had closed without that work.
 
 **Rejected.** `~` as a mark: it is strikethrough in Markdown, so it renders
 wrongly.
@@ -303,6 +393,12 @@ wrongly.
 - `- [X]` is read as done, and ticking any todo writes `x`.
 - `- [?] thing` is not a todo, and the warning names its line.
 - Two todos that differ only in a link's URL have the same text.
+- `- [ x] a`, `- [x ] a`, `- [  ] a`, `- [ ]` alone, and `- [ ]` followed by a
+  no-break space are each warned about.
+- `- [ ] a` with a line of dashes under it, which makes a heading, is warned
+  about, and so is `- [ ] a | b` over `--- | ---`, which makes a table.
+- `- [x](url)` and `- [1]text` are not warned about.
+- A step with a `- [?]` line is not closed, and the refusal names the line.
 
 ### FMT-7. A skipped todo is closed without being done, and the record says why
 
@@ -318,7 +414,8 @@ The detail view shows each skipped todo with the reason from its latest
 command, which names `ratchet skip <todo> -m <reason>` as the fix. That covers
 a mark written by hand and a skipped todo whose text was edited afterwards,
 which changes its ID (see [ids.md](ids.md)). Skipping a todo already skipped
-appends a new `skip` row, the one exception to FMT-8. A `skip` row whose todo
+appends a new `skip` row, the one exception to FMT-8, except in a closed step,
+where it appends none unless the todo has none. A `skip` row whose todo
 ID no longer matches any todo is shown under the plan as detached, the way
 ID-5 shows rows for a step that no longer exists.
 
@@ -356,7 +453,7 @@ a skip took three commands: edit, list again, then skip.
 **Requirement.** Starting a todo that is in progress, finishing one that is
 done, or resetting one that is open succeeds and changes nothing in the file.
 Skipping a todo already skipped is the exception: it appends a new `skip` row
-(FMT-7). These are all the transitions, by the todo's mark:
+(FMT-7), in a step that is not closed. These are all the transitions, by the todo's mark:
 
 | Command | open | in progress | done | skipped |
 | --- | --- | --- | --- | --- |
@@ -364,6 +461,10 @@ Skipping a todo already skipped is the exception: it appends a new `skip` row
 | `done` | refused | done | no change | refused |
 | `skip` | skipped | skipped | refused | skipped, with a new row |
 | `reset` | no change | open | open | open |
+
+A park refuses every one of them (STA-7). A closed step (STA-4) refuses each
+one that would change its mark, and takes a `skip` row only for a `[-]` todo
+that has none, so skipping a todo again there succeeds and appends nothing.
 
 These also succeed when there is nothing to change:
 - `ratchet done` on a closed step runs nothing, changes no todo, and says that
@@ -419,7 +520,32 @@ The same keys and shapes apply to the plan's `gates` in front matter.
 A path in `files` or `reads` starts with the name of one of the plan's `repos`,
 and the rest is the path from that repository's root, as in
 `api/invoices/export.go`. This holds when the plan names one repository too. A
-path whose first part is not such a name is an error.
+path whose first part is not such a name is an error, and so is a name with no
+file after it. The same path twice in one list changes nothing and is accepted.
+
+A fenced block is a step block when the first word of its info string, without
+the punctuation around it, is within one edit of `ratchet`, in any case. Any
+info string other than `ratchet` is then an error, so `rachet`, `ratchet:`,
+`ratchet,yaml` and `{ratchet}` are not read as ordinary code. A fence within one
+edit of `ratchet-record` is read as the record in the same way (FMT-11). An info
+string with `ratchet` or `ratchet-record` as a later word, as in `yaml ratchet`,
+is a misspelling too. A step block counts wherever it is, inside a list or a
+quote too. Lines indented as code and the content of an HTML block are not
+fences and declare nothing. A step's section that holds what looks like a gate
+there is an error (FMT-10).
+
+A fence left open takes the opening line of the next fence as its content, and
+that fence's closing line as its own, so what was meant as a step block or the
+record disappears. So every line of the body that would open such a fence, after
+blanks and the markers of lists and quotes, has to open a block. One that does
+not makes the plan unreadable, unless it is indented code or HTML, or is inside
+a closed fence of the other character or of a longer run, which is how a plan
+shows an example.
+
+A step block has its own closing line. A fence also ends where the list or
+quote around it does, so one line without its `>` or indentation would cut a
+gate off, and what is left can still be valid YAML. A step block with no closing
+line makes the plan unreadable, like any unclosed block (FMT-10).
 
 A step's gates add to the plan's. A step cannot remove a plan gate.
 
@@ -473,18 +599,71 @@ that can run it, not in front matter.
 - An error in a step block makes only that step's gate unknown. Work on its
   todos goes on as usual, but the step cannot close, and any view that would
   report its gate reports the error instead.
-- A step block in a section below the first step that has no todo, and so is not
-  a step (FMT-5), changes no step's gate. In the Decisions section it is an
-  example and nothing more. In any other, `ratchet check` reports it as
-  `block-outside-step`, which also refuses a ready mark (STA-9), because the
-  gates in it would never run. The usual cause is a step whose todos are not
-  written yet.
-- A step block above the first step belongs to no step, and was most likely
-  meant as gates for every step. So it makes every step's gate unknown. Work
-  on todos goes on as usual, and no step can close until the block is moved
-  or removed. Each close's refusal names the block's line.
-- Every error names its file and line. Line numbers reported by the YAML
-  parser are converted to lines of the file.
+- A step block in a section below the first step that has no todo, and so is
+  not a step (FMT-5), changes no step's gate. In the Decisions section it is an
+  example and nothing more, wherever that section is, above the first step too.
+  In any other, `ratchet check` reports it as `block-outside-step`, which also
+  refuses a ready mark (STA-9), because the gates in it would never run. The
+  usual cause is a step whose todos are not written yet.
+- A step block above the first step, outside a Decisions section, belongs to no
+  step, and was most likely meant as gates for every step. So it makes every
+  step's gate unknown. Work on todos goes on as usual, and no step can close
+  until the block is moved or removed. Each close's refusal names the block's
+  line.
+- Gates that a step's section holds and that are not read are an error of that
+  step's block, at their line, so its close cannot run less than the author
+  wrote. They are:
+  - a line of indented code (4 spaces or a tab) or of an HTML block that opens a
+    fence whose info string is `ratchet`, or a near miss of it (FMT-9)
+  - in a section with no step block, a line that starts a `gates:` key, after
+    blanks and the markers of lists and quotes. That covers a fence with another
+    info string or none, indented code, an HTML block, a comment included, and
+    plain text, such as a paragraph, lines between `---`, and what follows a
+    wrong fence such as two backticks or `'''`. The key counts in any case, as
+    in `Gates:`. A line of dashes under the key makes it a heading, which is
+    read with the section above and not as a section of its own.
+
+  The error says that this looks like the step's gates and was not read, and how
+  to write the block. The cost is that a step with no block of its own cannot
+  show an example with `gates:` in its section. The example moves to Decisions,
+  which is not read for gates, or the step gets a block.
+
+  Known limit: a key that does not start its line is not seen, as in
+  `{gates: [make]}` and `**gates:**`.
+- The same lines above the first step, outside a Decisions section, make every
+  step's gate unknown, as a step block there does, because they were most likely
+  meant as gates for every step. Each close's refusal names their line. The cost
+  is that an example with `gates:` above the first step moves to Decisions.
+- A merge conflict marker makes the whole plan unreadable, because the two
+  sides of a conflict can hold different steps and todos, and a line of
+  `>>>>>>>` starts a quote, whose todos are not the plan's (FMT-6). A marker is
+  a line that starts with `<<<<<<<` or `>>>>>>>` and a space, outside code
+  blocks. Inside a step block it makes that step's gate unknown. In the record
+  it is reported as CON-10 says.
+- A line inside a fenced block that would open a fence of the same character,
+  at least as long, and has an info string, makes the whole plan unreadable. It
+  is where a forgotten closing line shows: that next block's closing line ends
+  the open one, and every heading, todo and step block between them is read as
+  code. A real nested example needs a longer or another fence around it, because
+  CommonMark would end the outer one early. A quoted line and one indented 4
+  spaces cannot end it, so they are content.
+- A fence with no closing line makes the whole plan unreadable, and so does an
+  HTML block that needs an end marker, such as `<!--`, and has none, at any
+  depth and whatever it holds. Such a block ends where the file or the list or
+  quote around it does, so todos and gates written after it can be read as its
+  content, and at the end of the file the record that Ratchet appends would be
+  too. Ratchet refuses instead of guessing where it was meant to end.
+- Text that is not valid UTF-8, anywhere in the file, is an error at its line. A
+  row of the record cannot hold such text and the plan has no hash, so a plan
+  that read without an error could never be worked.
+- Every error names its file and line. For a YAML syntax error, Ratchet cuts
+  the YAML off after each line in turn, and reports the line after the last cut
+  that does not fail as the whole does. That is usually the line with the
+  mistake. Inside a quoted or bracketed value that runs over several lines it
+  can be above the mistake, because the value cut off short fails the same way.
+  More than 200 lines above the end, the search skips lines to stay fast and can
+  report an earlier line. The parser's own line number is not used, because for
+  some errors it is one line low or gives the start of an enclosing list.
 
 **Reason.** Ratchet refuses everything a broken gate would decide, and nothing
 else. An error in one step's block should not stop work on another step. If the
@@ -501,6 +680,14 @@ it reports the error instead.
   and done, and Step 1's close is refused naming the block's line.
 - A YAML error on the fourth line of a step block is reported at that line of
   the file, not at line 4.
+- A step whose section holds `gates:` in a `yaml` fence, in indented code, in an
+  HTML block or as plain text, and has no step block, is reported by
+  `ratchet check` at that line and cannot be closed. Its todos can be worked.
+  The same `yaml` fence in a step with a block, or in Decisions, is not
+  reported.
+- With `gates:` above the first step and outside Decisions, in a `yaml` fence,
+  in indented code, in an HTML block or as plain text, no step can be closed,
+  and `ratchet check` reports the line.
 
 ## The record
 
@@ -542,8 +729,24 @@ the ack verb after a user approved Claude Code's permission prompt (see
 [overview.md](overview.md#the-ack-channel)). The last row closes Step 2 on the
 passes already recorded, so each is marked `reused`.
 
+The record's fence says `ratchet-record` and nothing else, and the block has a
+closing line, under a level-2 `Record` heading and outside any list or quote. A
+fenced block whose info string is within one edit of `ratchet-record` (FMT-9),
+anywhere else or written any other way, is an error. So is, directly under the
+`Record` heading, any other fence that would be a misspelled step block, such as
+`ratchet-reco`. When the section has no todo, so is any other code block directly
+under the heading, whatever its name, and so are rows with no fence: a paragraph
+there with a line that starts with `{`. These find a record whose fence or
+heading is damaged. Rows anywhere else, such as in a list item or in a block
+further below the heading, are not read and are not reported. Each row
+has exactly the fields of its event (STA-2), and no field twice. A record block
+whose lines are all blank has no row, because Prettier writes a blank line into
+an empty fence, and the first row Ratchet appends replaces those lines. A blank
+line beside a row is an error.
+
 Ratchet creates the heading and block on its first write to a plan that has
-none. Ratchet appends rows and never edits, reorders or removes one. A plan
+none, at the end of the file after a blank line, or under a `Record` heading
+that ends the file. Ratchet appends rows and never edits, reorders or removes one. A plan
 whose record does not parse is unreadable, like a front matter error, and the
 error names the row's line.
 
@@ -589,7 +792,8 @@ Every such write keeps:
 - the indentation of a todo's continuation lines
 - every other byte of the line it changes
 - exactly one newline after the last line
-- no blank line added or removed outside the record
+- no blank line added or removed outside the record, but for the one that new
+  front matter needs before the text
 - only ASCII punctuation in text of its own. Text it copies, such as a step's
   title in a row, is written as it is, in UTF-8 and not escaped
 
@@ -598,6 +802,29 @@ Every such write keeps:
 Before writing, Ratchet re-reads the file under its lock and finds each target
 again by its ID, so a line number is always taken from the text being replaced
 (see [concurrency.md](concurrency.md), CON-3).
+
+A change that adds keys puts `ratchet` first and `plan` after it, with the
+indentation of the keys that are there. Where there is a `ratchet` key already,
+`plan` goes after it. A flow mapping, such as `{group: g}`, is refused as `io`,
+because no line can be added inside it. A file with no front matter gets one,
+and a blank line before its text. A file with any `plan` key is refused as
+`has-id`.
+
+Ratchet parses the result of each change before it writes it. The front matter's
+other keys, the text above the record with its checkbox marks aside, the other
+steps and todos and the rows that were there all have to read as they did. It
+also compares bytes: each change names the ranges it replaces, and every byte
+outside them has to be as it was, which shows a change to a comment, a blank
+line or a line ending outside those ranges. A change inside a range that it
+names is not compared, so the tests of each change give the whole text that it
+should make. Otherwise nothing is written.
+
+A line that a change adds has the file's line ending, except where that would
+join a byte beside it into one ending, such as a LF added after a CR. Adding the
+keys to a file that would not be a readable plan with them is refused as
+`unreadable-plan`. Any other change that its lines cannot express, such as adding
+a line to front matter written as one flow mapping, is refused as `io`, to be
+made by hand.
 
 **Reason.** Users revert a tool's changes when it reformats what they wrote.
 Changing only specific lines keeps comments, key order, wrapping and list shapes
@@ -612,6 +839,12 @@ formatters in five ways:
 
 Every project fixed this by running a formatter before each commit, and every
 agent then had to remember to do it.
+
+A change is found by one parse and made to lines, and a line can mean more than
+what it was found for: in a flow mapping, the line of one key holds them all.
+Parsing the result again catches that. Measured on a plan of 118 KB, with 500
+todos and 1,000 rows, on a Ryzen 7 PRO 8845HS with Go 1.26.8: a parse took 12 ms,
+and a mark change with its two parses and the comparison took 26 ms.
 
 **Acceptance.**
 - A corpus of fixture plans, each passing `prettier --check` with prose

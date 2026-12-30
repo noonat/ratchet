@@ -119,6 +119,7 @@ func callsMain(file *ast.File) bool {
 
 func TestEveryPackageWithTestsCallsMain(t *testing.T) {
 	t.Parallel()
+	testutil.Covers(t, "GATE-10/5")
 
 	all, without := packagesWithTests(t, root)
 	for _, dir := range without {

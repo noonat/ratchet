@@ -32,7 +32,8 @@ var terminalImports = []string{modulePath + "/internal/cli", modulePath + "/inte
 //   - a function of another package that takes a path, such as zip.OpenReader
 //   - a command with a nil Env, which gets the process's environment, or
 //     exec.Command with a bare name, which searches the process's PATH. A
-//     command's environment is set in the one process package (ENG-17).
+//     command's environment is set in the one process package (ENG-17), which
+//     refuses both, and processes_test.go keeps the others from starting one.
 
 // processState names what exits the process, reads or changes its environment,
 // arguments or working directory, or uses its standard streams.

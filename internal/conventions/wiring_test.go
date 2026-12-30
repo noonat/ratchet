@@ -129,25 +129,97 @@ func TestMakeRefusesFlagsThatWouldPassAFault(t *testing.T) {
 	// are what 3.81 prints for the flags named, and this make cannot produce
 	// them, so the guard's function is called with them.
 	write(t, dir, "layout.mk", "include Makefile\n$(info letters=[$(call flag_letters,$(V),$(F))])\nlayout:;\n")
-	for _, c := range []struct{ version, flags, letters string }{
-		{"3.81", "-n", "n"},
-		{"3.81", "- --no-print-directory -n", "n"},
-		{"3.81", "- --warn-undefined-variables -i", "i"},
-		{"3.81", "- --no-print-directory -tk", "t"},
-		{"3.81", "-ikn", "i n"},
-		{"3.81", "- --no-print-directory", ""},
-		{"3.81", "-sk", ""},
+	for _, c := range []struct {
+		version string
+		flags   string
+		letters string
+	}{
+		{
+			version: "3.81",
+			flags:   "-n",
+			letters: "n",
+		},
+		{
+			version: "3.81",
+			flags:   "- --no-print-directory -n",
+			letters: "n",
+		},
+		{
+			version: "3.81",
+			flags:   "- --warn-undefined-variables -i",
+			letters: "i",
+		},
+		{
+			version: "3.81",
+			flags:   "- --no-print-directory -tk",
+			letters: "t",
+		},
+		{
+			version: "3.81",
+			flags:   "-ikn",
+			letters: "i n",
+		},
+		{
+			version: "3.81",
+			flags:   "- --no-print-directory",
+			letters: "",
+		},
+		{
+			version: "3.81",
+			flags:   "-sk",
+			letters: "",
+		},
 		// With -e, 3.81 reads the environment's value as it is.
-		{"3.81", "-w -- ONLY=int", ""},
-		{"3.81", "-", ""},
-		{"3.82", "- --no-print-directory -n", "n"},
-		{"4.0", "-kn -Iinclude", "n"},
-		{"4.4.1", "-t -I/tmp", "t"},
-		{"4.4.1", "- -I/tmp/int", ""},
-		{"4.4.1", "- -l2 --no-print-directory", ""},
-		{"4.4.1", "- --no-print-directory", ""},
-		{"4.4.1", "- -- ONLY=int", ""},
-		{"4.4.1", "-s -Onone", ""},
+		{
+			version: "3.81",
+			flags:   "-w -- ONLY=int",
+			letters: "",
+		},
+		{
+			version: "3.81",
+			flags:   "-",
+			letters: "",
+		},
+		{
+			version: "3.82",
+			flags:   "- --no-print-directory -n",
+			letters: "n",
+		},
+		{
+			version: "4.0",
+			flags:   "-kn -Iinclude",
+			letters: "n",
+		},
+		{
+			version: "4.4.1",
+			flags:   "-t -I/tmp",
+			letters: "t",
+		},
+		{
+			version: "4.4.1",
+			flags:   "- -I/tmp/int",
+			letters: "",
+		},
+		{
+			version: "4.4.1",
+			flags:   "- -l2 --no-print-directory",
+			letters: "",
+		},
+		{
+			version: "4.4.1",
+			flags:   "- --no-print-directory",
+			letters: "",
+		},
+		{
+			version: "4.4.1",
+			flags:   "- -- ONLY=int",
+			letters: "",
+		},
+		{
+			version: "4.4.1",
+			flags:   "-s -Onone",
+			letters: "",
+		},
 	} {
 		out, err := run("MAKEFLAGS=", "-f", "layout.mk", "layout", "V="+c.version, "F="+c.flags)
 		if want := "letters=[" + c.letters + "]"; err != nil || !strings.Contains(out, want) {

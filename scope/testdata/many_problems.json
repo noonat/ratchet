@@ -1,0 +1,25 @@
+{
+  "version": 1,
+  "workspace": {
+    "repos": {
+      "api": 3,
+      "": "x",
+      "api": "y"
+    },
+    "plans": "plans",
+    "logs": " ",
+    "log_days": -1,
+    "name": null,
+    "commits": "Agent",
+    "run": { "attempts": 0, "silence": 15, "attempts": 2 },
+    "approval": true,
+    "Repos": {}
+  },
+  "repository": {
+    "setup": "npm ci",
+    "timeout": "5",
+    "image": [],
+    "network": "true"
+  },
+  "defaults": {}
+}

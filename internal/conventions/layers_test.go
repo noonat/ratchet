@@ -13,6 +13,8 @@ const (
 	conventionsDir = "internal/conventions"
 	reportDir      = "internal/conventions/cmd/report"
 	acceptDir      = "internal/conventions/cmd/accept"
+	// fakeDir is the fake of internal/git, which only tests use (ENG-13).
+	fakeDir = "internal/git/gitfake"
 	// lowestLayers names the highest layer that testutil may import.
 	lowestLayers = "internal/git"
 )
@@ -111,6 +113,8 @@ func (l layers) fault(f goFile, target string) string {
 	// An external test package imports the package it tests.
 	case target == f.dir && f.test:
 		return ""
+	case target == fakeDir && !f.test:
+		return "only a test file may import " + fakeDir
 	case target == testutilDir:
 		if f.test {
 			return ""
@@ -178,6 +182,8 @@ func TestLayerFaultsAreFound(t *testing.T) {
 		"internal/conventions/c.go":            "package c\n",
 		"internal/conventions/cmd/report/r.go": imports("internal/errors", "left"),
 		"top/conv.go":                          imports("internal/conventions", "internal/conventions/cmd/report", "unplaced"),
+		"top/fake.go":                          imports("internal/git/gitfake"),
+		"top/fake_test.go":                     imports("internal/git/gitfake"),
 		"nowhere/a.go":                         "package p\n",
 		"testdata/a.go":                        imports("top"),
 	} {
@@ -202,6 +208,7 @@ func TestLayerFaultsAreFound(t *testing.T) {
 		"top/conv.go:3: top may not import internal/conventions" + higherSuffix,
 		"top/conv.go:4: top may not import internal/conventions/cmd/report" + higherSuffix,
 		"top/conv.go:5: unplaced is in no layer, so nothing may import it",
+		"top/fake.go:3: only a test file may import internal/git/gitfake",
 		"unplaced is in the table and in no layer",
 	}
 	if !slices.Equal(faults, want) {

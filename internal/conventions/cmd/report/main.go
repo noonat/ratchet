@@ -1,7 +1,9 @@
 // Command report reads the output of go test -json from a file. It prints the
-// package results and the output of tests that did not pass, and lists each
-// test that took more than 1 second and did not call testutil.Slow (ENG-14).
-// The list does not change the exit code.
+// package results and the output of tests that did not pass. For a package that
+// failed it also prints what a test that passed is credited with after its
+// result, and a panic or fatal error whichever test it is credited to. It lists
+// each test that took more than 1 second and did not call testutil.Slow
+// (ENG-14). The list does not change the exit code.
 package main
 
 import (

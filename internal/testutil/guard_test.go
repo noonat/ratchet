@@ -19,28 +19,115 @@ func TestChangingTheUsersFilesFailsThePackage(t *testing.T) {
 	tests := []struct {
 		name string
 		// variable is set to folder, when folder is not empty.
-		variable, folder string
-		verb, path       string
+		variable string
+		folder   string
+		verb     string
+		path     string
 		// want is what the failure says about the path. It is empty when the
 		// package passes.
 		want string
 	}{
-		{name: "config", verb: "write", path: ".config/ratchet/ratchet.json", want: "created"},
-		{name: "state", verb: "write", path: ".local/state/ratchet/x", want: "created"},
-		{name: "a folder named runs elsewhere in state", verb: "write", path: ".local/state/ratchet/x/runs/a", want: "created"},
-		{name: "a folder named runs in config", verb: "write", path: ".config/ratchet/runs/a", want: "created"},
-		{name: "another run's lock", verb: "write", path: ".local/state/ratchet/runs/a.lock"},
-		{name: "another gate's slot", verb: "write", path: ".local/state/ratchet/slots/1"},
-		{name: "the machine's first lock", variable: "XDG_STATE_HOME", folder: "s", verb: "write", path: "s/ratchet/slots/1"},
-		{name: "data", verb: "remove", path: ".local/share/ratchet/plugin", want: "deleted"},
-		{name: "settings", verb: "write", path: ".claude/settings.json", want: "changed"},
-		{name: "plugin list", verb: "write", path: ".claude/plugins/installed_plugins.json", want: "changed"},
-		{name: "XDG_CONFIG_HOME", variable: "XDG_CONFIG_HOME", folder: "c", verb: "write", path: "c/ratchet/x", want: "created"},
-		{name: "XDG_STATE_HOME", variable: "XDG_STATE_HOME", folder: "s", verb: "write", path: "s/ratchet/x", want: "created"},
-		{name: "XDG_DATA_HOME", variable: "XDG_DATA_HOME", folder: "d", verb: "write", path: "d/ratchet/x", want: "created"},
-		{name: "CLAUDE_CONFIG_DIR", variable: "CLAUDE_CONFIG_DIR", folder: "cc", verb: "write", path: "cc/settings.json", want: "created"},
-		{name: "another program's config", verb: "write", path: ".config/other/config"},
-		{name: "Claude Code's history", verb: "write", path: ".claude/history.jsonl"},
+		{
+			name: "config",
+			verb: "write",
+			path: ".config/ratchet/ratchet.json",
+			want: "created",
+		},
+		{
+			name: "state",
+			verb: "write",
+			path: ".local/state/ratchet/x",
+			want: "created",
+		},
+		{
+			name: "a folder named runs elsewhere in state",
+			verb: "write",
+			path: ".local/state/ratchet/x/runs/a",
+			want: "created",
+		},
+		{
+			name: "a folder named runs in config",
+			verb: "write",
+			path: ".config/ratchet/runs/a",
+			want: "created",
+		},
+		{
+			name: "another run's lock",
+			verb: "write",
+			path: ".local/state/ratchet/runs/a.lock",
+		},
+		{
+			name: "another gate's slot",
+			verb: "write",
+			path: ".local/state/ratchet/slots/1",
+		},
+		{
+			name:     "the machine's first lock",
+			variable: "XDG_STATE_HOME",
+			folder:   "s",
+			verb:     "write",
+			path:     "s/ratchet/slots/1",
+		},
+		{
+			name: "data",
+			verb: "remove",
+			path: ".local/share/ratchet/plugin",
+			want: "deleted",
+		},
+		{
+			name: "settings",
+			verb: "write",
+			path: ".claude/settings.json",
+			want: "changed",
+		},
+		{
+			name: "plugin list",
+			verb: "write",
+			path: ".claude/plugins/installed_plugins.json",
+			want: "changed",
+		},
+		{
+			name:     "XDG_CONFIG_HOME",
+			variable: "XDG_CONFIG_HOME",
+			folder:   "c",
+			verb:     "write",
+			path:     "c/ratchet/x",
+			want:     "created",
+		},
+		{
+			name:     "XDG_STATE_HOME",
+			variable: "XDG_STATE_HOME",
+			folder:   "s",
+			verb:     "write",
+			path:     "s/ratchet/x",
+			want:     "created",
+		},
+		{
+			name:     "XDG_DATA_HOME",
+			variable: "XDG_DATA_HOME",
+			folder:   "d",
+			verb:     "write",
+			path:     "d/ratchet/x",
+			want:     "created",
+		},
+		{
+			name:     "CLAUDE_CONFIG_DIR",
+			variable: "CLAUDE_CONFIG_DIR",
+			folder:   "cc",
+			verb:     "write",
+			path:     "cc/settings.json",
+			want:     "created",
+		},
+		{
+			name: "another program's config",
+			verb: "write",
+			path: ".config/other/config",
+		},
+		{
+			name: "Claude Code's history",
+			verb: "write",
+			path: ".claude/history.jsonl",
+		},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {

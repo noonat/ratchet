@@ -26,7 +26,8 @@ line, and the plan is unreadable until it is fixed (FMT-11). A field whose
 value is a map, such as `before`, is written with its keys sorted.
 
 The order of rows in the file is the order they happened in. `at` is for
-display. Status never sorts rows by it.
+display, and status never sorts rows by it. Reuse compares the times of gate
+rows, only to refuse a pass whose run overlapped a failure (GATE-7).
 
 **Reason.** A closed set means Ratchet reports a typo in a hand-edited row at
 its line. Ignoring a row that Ratchet does not understand would compute a status
@@ -77,14 +78,26 @@ A row written by a role the table does not list for its event is an error at its
 line. A `gate` row records every run, pass or fail, except those of
 `ratchet plan verify` (GATE-14). `exit` is the command's exit code, or `null`
 when it did not exit on its own, and `ended` then says why: `timed-out`,
-`killed` by a signal Ratchet did not send, or `not-started`. A command the
-caller canceled writes no row, because it neither passed nor failed. The rows of
-the commands that had already ended are written. A row records a pass when
+`killed` by a signal Ratchet did not send, or `not-started`. `killed` is for a
+signal that ends the shell that leads the command's group, such as `KILL` sent
+to the group. A signal that shell catches, or one that ends only the command,
+gives an exit code (GATE-2). A command the
+caller canceled writes no row, because it neither passed nor failed. Nor does
+one that exited 0 when the cancel kept git from taking a second fingerprint,
+because it cannot be said to have done either (GATE-2). The rows of the other
+commands that had ended are written. A row records a pass when
 `exit` is 0 and each repository has the same value in `before` and `after`, two
 `null` values included. Every other row records a failure.
 
-`before`, `after` and `trees` each hold every repository that any command of the
-step's gate runs in.
+In the rows of a gate and of a close, `before`, `after` and `trees` each hold
+every repository that any command of the step's gate runs in. The `trees` of a
+`start` row holds every repository of the plan. A start waits for the
+fingerprint of a repository as long as that repository's gate timeout, and 2
+minutes where none is set, since the 20 minutes that a gate has by default is
+too long to hold up a todo. It takes each fingerprint before the write, holding
+no lock, and one that it cannot take is `null` and is said in a note. A
+repository that the plan's `repos` gains while the fingerprints are taken is
+fingerprinted too, three times at most, and after that it is `null`.
 
 The `channel` values mean:
 - `cli`: a user ran the ack verb directly.
@@ -97,6 +110,12 @@ Agents in a session and other tools write `ack`, `ready`, `unready`,
 `out_of_order`, `park`, `unpark` and `reopen` rows only outside a run. The
 refusals are in [ordering.md](ordering.md) (ORD-4), STA-7, and
 [runs-and-executors.md](runs-and-executors.md).
+
+A value that says nothing is an error at its line too: an optional text field
+that is present and empty, an empty `step` or `reason`, a negative `ms`, an `at`
+of zero, a `\u` escape of half a surrogate pair, and a `tool` channel with no
+`via`. Ratchet writes none of these, and refuses to write a row that it would
+not read back as it is.
 
 No row records starting, finishing or resetting a todo. Those are checkbox
 marks. The one exception is the `start` row, written the first time any todo of
@@ -153,6 +172,14 @@ so it infers the channel:
 - `relay` for any other agent
 - `cli` for a user.
 
+The rule is `Bash(ratchet plan append ack:*)` in `permissions.ask`. The settings
+read are the user's `settings.json`, in `$CLAUDE_CONFIG_DIR` or `~/.claude`, and
+the `.claude/settings.json` and `.claude/settings.local.json` of the working
+directory and of each folder above it, other than the home folder. A file that
+cannot be read or is not JSON holds no rule. Managed settings are not read, so a
+rule installed only there is recorded as a `relay`, which claims less. That
+Claude Code reads the files of the folders above is assumed, not measured.
+
 **Reason.** Ratchet cannot know who is at the keyboard, and the command does not
 show it either, because users and agents both run commands such as marking a
 plan ready. Claude Code sets `CLAUDECODE` in the shells it runs commands in, and
@@ -207,11 +234,15 @@ JSON writes the four as `closed`, `waiting-for-acks`, `working` and `open`.
 
 Each status also carries these, where they apply:
 - blocked, with the reason, while the step has a `block` row and no later
-  `unblock` or `close` row.
+  `unblock` row or backed `close` row.
 - reopened, with the reason, while its latest `reopen` row has no later
-  `close`.
-- started ahead, while an `out_of_order` row names the step and any step
-  or plan it lists is still not closed or not ready to land (ORD-4).
+  backed `close` row.
+- started ahead, while an `out_of_order` row names the step and any step or
+  plan it lists is still not closed or not met as a dependency (ORD-4, ORD-9).
+  A listed step that the plan no longer has counts as not closed, and a listed
+  plan that cannot be found counts as not met, so the marker stays. A retitled
+  step's old ID is never closed again, so a marker that lists it stays for
+  good.
 - closed, with open todos, when the step is closed and a todo in it is
   open or in progress. The check command reports each such todo at its line.
 
@@ -236,12 +267,18 @@ and then finished, makes the step wait again on the same `checked` row, because
 no row records a todo change. The last ack still checks the gate against the
 files as they are then (GATE-5).
 
-**Reason.** Only a row moves a step out of closed: a `reopen`, written by a
-user, by an agent in a session, or by Ratchet when a gate re-run fails. If an
-edit to the file could do it, an agent could undo a close by resetting one todo,
+**Reason.** A step leaves closed only when a row says so, and never through an
+edit to its todos or to the plan's gates. The row is a `reopen`, written by a
+user, by an agent in a session, or by Ratchet when a gate re-run fails, or a
+later `close` that is not backed. If an edit to the file could do it, an agent could undo a close by resetting one todo,
 and one command added to the plan's gates would undo every close in the plan at
 once, with no row saying why. ORD-5 likewise keeps one event from undoing a
 whole plan.
+
+A `close` row that is not backed, below a backed one, moves the step out of
+closed because the latest close decides. Ratchet writes no close on a closed
+step (FMT-8), so such a row comes from a hand edit or a merge of two copies.
+Closing the step again clears it (STA-14).
 
 An agent may reopen because the usual reason is a review that asks for a fix,
 and the agent is the one making the fix. A reopen undoes no proof: the step's
@@ -324,8 +361,8 @@ Work is one of:
 | Work | When |
 | --- | --- |
 | parked | The latest `park` row has no later `unpark` row |
-| finished | Every step is closed (STA-4). A plan with no steps is never finished |
-| started | Any todo is not open, or any step row exists |
+| finished | Every step is closed (STA-4), and no finding of the plan's own shows that a step or todo may be missing, or that a todo in a closed step is open (ORD-9). A plan with no steps is never finished |
+| started | Any todo is not open, any step row exists, or every step is closed and such a finding keeps the plan from being finished |
 | not started | Otherwise |
 
 The first row that applies wins, in the order written. Alongside both, a plan
@@ -333,7 +370,9 @@ reports:
 - waiting, with each dependency not met: its title, ID, and steps closed out
   of the steps before landing (ORD-9)
 - ready to land: every step above the first after-landing step is closed
-  (ORD-6)
+  (ORD-6). A plan with no steps is not ready to land, and neither is one with a
+  finding that ORD-9 names. A plan whose first step is after-landing is ready
+  to land, and still meets no dependency until it is finished (ORD-9)
 - the count of blocked steps, steps started
   ahead, and detached groups.
 
@@ -381,7 +420,7 @@ leaves the plan approved.
 A run refuses unless the plan is approved, and a session prints its note when a
 start moves a plan from not started to started while it is not approved (ORD-7).
 Waiting is a flag, not a word, because it clears with no one acting when the
-dependency is ready to land (ORD-10).
+dependency is met (ORD-10).
 
 **Acceptance.**
 - A plan marked ready, then edited in one step's prose, shows `ready` with
@@ -472,15 +511,17 @@ and the check command reports it, naming the folder, and exits 1.
 
 ### STA-9. A ready row holds two hashes: the contract a run trusts, and the text
 
-**Requirement.** `ratchet plan append ready` is refused when the plan's own file
-has a finding of `ratchet check` (AGC-22) that makes the contract, the gates,
-the dependencies or the todo counts unreliable: `unreadable-plan`, `bad-row`,
-`unreadable-block`, `block-outside-step`, `duplicate-plan-id`, `unknown-mark`,
-`skip-missing`, `after-landing-order`, `dependency-unknown`, `dependency-self`
-or `dependency-cycle`. The refusal lists each finding. A plan that cannot be
-read at all is refused as `unreadable-plan`, and otherwise the code is
-`plan-has-findings`. Each of these findings is cleared by editing the plan or by
-an ordinary command, such as a `skip` with a reason.
+**Requirement.** `ratchet plan append ready` is refused when the plan's own
+file has a finding of `ratchet check` (AGC-22) that makes the contract, the
+gates, the dependencies or the todo counts unreliable: `unreadable-plan`,
+`bad-row`, `unreadable-block`, `block-outside-step`, `duplicate-plan-id`,
+`unknown-mark`, `skip-missing`, `after-landing-order`, `dependency-unknown`,
+`dependency-self` or `dependency-cycle`. The refusal lists each finding. A plan
+that cannot be read at all, which is one with an `unreadable-plan` finding, is
+refused as `unreadable-plan`, and otherwise the code is `plan-has-findings`. So
+a plan whose errors are all bad rows is refused as `plan-has-findings`. Each of
+these findings is cleared by editing the plan or by an ordinary command, such
+as a `skip` with a reason.
 
 Other findings do not refuse it. A close that is not backed stays in the
 append-only record, and its step is simply not closed (STA-14). Closing the step
@@ -511,17 +552,33 @@ The contract's canonical form is an object with two keys:
   blocks has the lines of both here, in file order, and each block has its own
   lines in the text form below.
 
-A YAML mapping is a JSON object, a sequence is a list, and a string, boolean,
-integer or null is the same JSON value. Every other scalar is a string holding
-its source text.
+A YAML mapping is a JSON object, a sequence is a list, and a string or null is
+the same JSON value. A boolean is a scalar written `true` or `false`. An integer
+is one written in plain decimal digits, after `-` when it is negative, from
+-(2^53 - 1) to 2^53 - 1, the range that RFC 8785's appendix B gives for whole
+numbers. Every other scalar, including `True`, `0127` and `0x1F`, is a string
+holding its text, which for a quoted or block scalar is the text it stands for.
+A block with no content is `null`, as for a step with no block.
+
+`unreadable` is one string, with the lines of the blocks one after another. A
+block above the first step is an error of every step (FMT-10), so each entry of
+`steps` is then `unreadable`, with the lines of the blocks above the first step
+followed by those of the step's own.
 
 Exact lines are a block's lines without the indentation and the `>` markers of
-the list items and block quotes it is inside, each ended by a line feed.
+the list items and block quotes it is inside, each ended by a line feed. A code
+block's are its content as CommonMark reads it, so the fences, the indentation
+of the opening fence and the 4 columns of an indented block are left out. A
+fenced block whose one line is empty has no lines, because Prettier 3.10.3
+writes that line into an empty fence.
 
 The text's canonical form is an object with one key, `blocks`: a flat list of
-every block from the end of the front matter to the `Record` heading, that
+every block from the end of the front matter to the record's heading, that
 heading not included, except the Decisions section (FMT-5), in the order the
-blocks start in the file. Each is an object with `kind`, `depth`, the number of
+blocks start in the file. The record's heading is the level-2 `Record` heading
+that the record block is under, or one that is the last block of the file,
+which the first record write can use. A Decisions section is left out with its
+heading, and so is a second one. Each is an object with `kind`, `depth`, the number of
 list items and block quotes the block is inside, not counting itself, so a
 top-level item has depth 0, and these keys:
 
@@ -531,11 +588,26 @@ top-level item has depth 0, and these keys:
 | `paragraph` | `inline` |
 | `list` | `ordered`, a boolean, and when it is true, `start`, the first number. The marker character is left out |
 | `item` | `todo`, true only for a todo (FMT-5, FMT-6), and `inline`, the content of its first block when that is a paragraph, or an empty list. That paragraph has no entry of its own. For a todo, the checkbox and the space after it are left out. In any other item they are text |
-| `table` | `align`, a list with `left`, `center`, `right` or `none` for each column, and `rows`, a list of rows, the header first, each a list of cells, each a list of inline nodes |
+| `table` | `align`, a list with `left`, `center`, `right` or `none` for each column, and `rows`, a list of rows, the header first, each a list of cells, each a list of inline nodes, and then, for a row with more cells than the header, one string (below) |
 | `step` | `value`, as in `steps` above. Every fenced block with the info string `ratchet` is one, in a step or not |
-| `code` | `info`, the info string, empty for an indented block, and `text`, its exact lines |
+| `code` | `info`, the info string (below), empty for an indented block, and `text`, its exact lines |
 | `quote`, `break` | none |
 | `html` | `source`, its exact lines |
+
+In `info`, backslash escapes and entities are resolved. Each run of characters
+with Unicode's `White_Space` property, a no-break space included, is one space,
+and there is none at either end. It is not put in NFC.
+
+A table has as many columns as its header, and a row's cells beyond them are
+not shown. They are in the hash all the same, because an unescaped `|` in a code
+span ends a cell, and the rest of a command would otherwise change unseen. The
+string is their source text, split at the pipes that have no `\` before them,
+each part in NFC with its runs of blanks as one space and none at its ends,
+joined by `|`. The empty cells at the end and the row's closing pipe are left
+out, so that realigning the table keeps the hash. When only empty cells are
+left, there is no string. Being source, the string changes when a formatter
+respells the markup in it, as Prettier turns `*a*` there into `_a_`, so
+formatting such a table shows the plan as edited.
 
 `inline` is a list of nodes: the parsed tree of the block's text, not its
 source. Each node is an object with `kind` and these keys:
@@ -550,20 +622,37 @@ source. Each node is an object with `kind` and these keys:
 | `html` | `source` |
 
 Neighboring text nodes are joined into one. A line break of either kind is a
-space. Every string in `inline` except `target` and `source` is in Unicode NFC,
-with every run of characters that have Unicode's `White_Space` property replaced
-by one space. When the first node of an `inline` list is a text node, a space at
-its start is removed, and when the last node is one, a space at its end is. A
-text node left empty is dropped. Escapes and entities are resolved, so `\*` is
-the text `*`, and a `target` is otherwise as written, with no percent-encoding
-added. A reference link is a `link` or `image` with the target its definition
-gives, and the definition has no entry. An autolink is a `link` whose one child
-is its text, with `mailto:` before an email address in its target. An `alt` is
-the rendered text of the image's description, with inline markup removed. The
-parser reads CommonMark with GitHub's tables and strikethrough, and no other
-extension.
+space. In an `html` node's `source`, a line ending with the blanks around it is
+one space, so that rewrapping a paragraph through a tag keeps the hash. Every
+string in `inline` except `target` and `source` is in Unicode NFC, with every
+run of characters that have Unicode's `White_Space` property replaced by one
+space. When the first node of an `inline` list is a text node, a space at its
+start is removed, and when the last node is one, a space at its end is. A text
+node left empty is dropped. Escapes and entities are resolved, so `\*` is the
+text `*`, and a `target` is otherwise as written, with no percent-encoding
+added. The spaces at the start and end are removed only from an `inline` list
+itself, not from the `children` of a node. A reference link is a `link` or
+`image` with the target its definition gives, and the definition has no entry.
+A list item's first block, whose inline content the item holds, is its first
+one that is not a definition. An autolink is a `link` whose one child is its
+text, with `mailto:` before an email address in its target. An `alt` is the
+rendered text of the image's description, with inline markup removed. The
+parser reads CommonMark 0.31.2 with GitHub's tables and strikethrough, and no
+other extension.
 
-The record and the Decisions section are never part of either hash.
+A `step` node holds the value of its one block. A block outside any step is
+read as a step's block is, and one above the first step is `unreadable`. A
+block in the Decisions section is not one, above the first step too.
+
+Nothing else of the source is in the text form. A link reference definition
+that no link uses, a second definition of a label, and the link targets and HTML
+inside an image's description are left out, because none of them is shown.
+
+The record and the Decisions section are never part of either hash, with one
+exception: a link reference definition in the Decisions section still gives its
+target to a link outside it, and that target is in the text hash because the
+link points there. A file with text that is not valid UTF-8 is unreadable
+(FMT-10), so it has no hashes.
 
 **Reason.** The two hashes answer two questions. The contract hash says whether
 a run may still trust the approval. It covers the gates that prove each step,
@@ -634,14 +723,17 @@ Each of these makes it edited since ready:
   block when it has none either.
 
 Each of these leaves it ready, with no flag:
-- adding, changing or removing text in the Decisions section
+- adding, changing or removing text in the Decisions section, except a link
+  reference definition that a link outside it uses
 - every kind of Ratchet write: start, finish, skip, reset, a record append,
   the first record write, adding the plan's keys, and raising the version
 - changing `priority` or `group`
 - changing a YAML comment in front matter or a step block
 - rewrapping a paragraph or a todo over different lines
-- formatting the plan with prettier, prose wrapping on, and with Ratchet's
-  formatter (FMT-14).
+- formatting the plan with prettier, prose wrapping on and
+  `embeddedLanguageFormatting` `off`, and with Ratchet's formatter (FMT-14),
+  except where it respells markup in a table row's extra cells, which are
+  hashed as source.
 
 A fixed fixture plan gives a fixed hash, pinned by a test with the value
 written out. A property test applies every kind of Ratchet write to generated
@@ -697,6 +789,23 @@ search
   P3  022-synonyms.md Synonym support          draft    0/2
 ```
 
+A plan that cannot be read takes the place that its group and priority give it,
+where those could be read, and shows its path and the error. `--group` and
+`--priority` never leave out a plan that cannot be read, one with a step block
+that cannot, or one with a todo in progress (AGC-12). The first line counts what
+they do leave out. A dependency that no one plan has is shown by its
+`depends_on` entry. A dependency on a plan that cannot be read, or that a
+finding holds back, is shown with that reason and no step counts, because every
+step of it can be closed and it still is not met.
+
+The number of open plans counts those a filter leaves out. A filter is applied
+before finished and parked plans are hidden, so the count of those that `--all`
+shows is of plans that it does show. When a plan cannot be read, the in-progress
+section says how many were not searched for todos. A group name that begins
+with white space or a character that does not show is printed in quotes, since
+its heading would otherwise read as a plan's line. Trimming it was not chosen,
+because two groups would then print one heading.
+
 **Reason.** The overview shows where everything stands in one screen. An agent
 resuming work needs the todos in progress first, because a todo left in progress
 is where a session stopped, and without the section it has to be found plan by
@@ -735,7 +844,9 @@ shortens long output keeps the beginning (AGC-12).
   row relied on. A command with neither is shown as not run yet
 - for a step whose newest gate log has no closing line (GATE-16): that its gate
   is running, or that it was interrupted, with the start time and the log's
-  path. An interrupted gate is shown only while the step's status is working
+  path. An interrupted gate is shown only while the step's status is working.
+  Of logs that started in the same second, a running one counts over an
+  interrupted one, and that over a finished one
 - for a step whose todos are all closed and that is not closed: what its close
   needs, `ratchet done <step>`, or the acks still missing
 - while a run holds the plan, no ack name, for any caller. `ratchet log` still
@@ -749,6 +860,9 @@ shortens long output keeps the beginning (AGC-12).
   exists, and never creates one: no file means no run. When the machine
   state folder cannot be read, the view says once on standard error that it
   cannot tell whether a run holds the plan, and shows no flag.
+
+The detail view of a parked plan names no command to close a step, which STA-7
+refuses.
 
 `ratchet log <plan>` prints every row in file order, each with its time, its
 event, its `by` and `via`, and the step's title.
@@ -842,15 +956,21 @@ at rows above it in the file:
 - each entry in `relied` matches a `gate` row with the same `step`, `run`,
   `repo`, `dir` and `at` that records a pass (STA-2), and whose `after` map has
   the same value as the close's `trees` for every repository in `trees`
+- `trees` holds the `repo` of each entry in `relied`, as STA-2 requires, so
+  that the comparison above covers the command's own files
 - for each name in the close's `acks`, an `ack` row for the step with that name
   counts (STA-4).
 
-A `checked` row is backed when the first of these holds for it. A repository
+A `checked` row is backed when the first two of these hold for it. A repository
 that cannot be fingerprinted (GATE-8) has `null` in every map, so its gate can
 still close the step.
 
 A close is checked against what it says it relied on, never against the plan's
-text as it is now.
+text as it is now. A failure of a command between the pass that a close relies
+on and the close leaves it backed, unless the close names an ack given before
+the failure, which the failure voids (STA-4). GATE-7 keeps Ratchet from relying
+on such a pass, but a failure from another checkout can be recorded between a
+close's gate run and its row, and that close is honest.
 
 A close that is not backed does not close its step, and a `checked` row that is
 not backed does not make it wait for acks (STA-4). The check command reports
@@ -867,7 +987,12 @@ let later steps start on a step that nothing proved.
 This detects a forged close that names a pass the record does not hold, and a
 merge that kept a close and lost the rows before it. It does not stop a forged
 close that names real passes, or a forger who writes the gate rows too, a limit
-that GATE-7 accepts.
+that GATE-7 accepts. It also does not stop a forged close with an empty
+`relied`, `trees` and `acks`, which closes a step that has a gate and acks and
+is reported as backed, because a step with no gate closes in the same way.
+`ratchet plan verify` and the recheck before a run (GATE-14) still run the gate
+as it reads now. A field in the row that says what the gate held was not added,
+because whoever forges the row writes that too.
 
 The rule reads the close's own fields because the plan's text can change after a
 close, and a change of text must not move a step without a row (STA-4). A gate
@@ -877,8 +1002,9 @@ reads now and reports a failure. The next run, before it starts, does the same
 and reopens the step, with a row, if it fails (GATE-14).
 
 **Acceptance.**
-- A plan whose record ends with a close row and no gate rows for that step
-  reports the step as working and the close as not backed.
+- A plan whose record ends with a close row that names a pass, and holds no
+  gate row for that step, reports the step as working and the close as not
+  backed.
 - A close whose `relied` names a `gate` row with `exit` 1 is not backed.
 - A close that reused a pass from another step is backed by that step's `gate`
   row, and stays backed after the other step is retitled.

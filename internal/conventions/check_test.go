@@ -147,11 +147,31 @@ func TestCheckFailsOnAFileForTheOtherPlatform(t *testing.T) {
 	// go build reads no test file, and each command stops those after it, so
 	// each kind of file is tried alone. The file with the live tag for this
 	// platform is in no build of make test.
-	for _, c := range []struct{ target, name, content string }{
-		{"cross", "fix/fix_" + other + ".go", broken},
-		{"cross", "fix/fix_" + other + "_test.go", broken},
-		{"cross", "fix/fix_live_" + other + "_test.go", "//go:build live\n\n" + broken},
-		{"vet", "fix/fix_live_test.go", "//go:build live\n\n" + broken},
+	for _, c := range []struct {
+		target  string
+		name    string
+		content string
+	}{
+		{
+			target:  "cross",
+			name:    "fix/fix_" + other + ".go",
+			content: broken,
+		},
+		{
+			target:  "cross",
+			name:    "fix/fix_" + other + "_test.go",
+			content: broken,
+		},
+		{
+			target:  "cross",
+			name:    "fix/fix_live_" + other + "_test.go",
+			content: "//go:build live\n\n" + broken,
+		},
+		{
+			target:  "vet",
+			name:    "fix/fix_live_test.go",
+			content: "//go:build live\n\n" + broken,
+		},
 	} {
 		write(t, dir, c.name, c.content)
 		requireFailure(t, dir, c.target, c.name)

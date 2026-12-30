@@ -1,0 +1,11 @@
+=== RUN   TestWaits
+=== PAUSE TestWaits
+=== CONT  TestWaits
+panic: late
+
+goroutine 17 [running]:
+hidden.TestStarts.func1()
+	/hidden/a_test.go:19 +0x2b
+created by hidden.TestStarts in goroutine 8
+	/hidden/a_test.go:17 +0x65
+FAIL	hidden	0.308s

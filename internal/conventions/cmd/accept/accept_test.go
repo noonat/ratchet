@@ -170,10 +170,22 @@ func TestTheDocumentsHaveCriteria(t *testing.T) {
 func TestDocumentFaults(t *testing.T) {
 	t.Parallel()
 
-	for name, tt := range map[string]struct{ document, want string }{
-		"no acceptance": {"### AA-1. x\n\n**Reason.** y\n\n### AA-2. z\n\n**Acceptance.** a\n", "no Acceptance section: AA-1"},
-		"twice":         {"### AA-1. x\n\n**Acceptance.** a\n\n### AA-1. y\n", "AA-1 is defined twice"},
-		"nothing":       {"# Only prose\n", "no criteria found in docs"},
+	for name, tt := range map[string]struct {
+		document string
+		want     string
+	}{
+		"no acceptance": {
+			document: "### AA-1. x\n\n**Reason.** y\n\n### AA-2. z\n\n**Acceptance.** a\n",
+			want:     "no Acceptance section: AA-1",
+		},
+		"twice": {
+			document: "### AA-1. x\n\n**Acceptance.** a\n\n### AA-1. y\n",
+			want:     "AA-1 is defined twice",
+		},
+		"nothing": {
+			document: "# Only prose\n",
+			want:     "no criteria found in docs",
+		},
 	} {
 		t.Run(name, func(t *testing.T) {
 			t.Parallel()
@@ -202,30 +214,144 @@ func TestAccept(t *testing.T) {
 		// why is what is said of AA-1/1, and empty when it is proven.
 		why string
 	}{
-		{name: "passed", tests: []ran{one, two}, pkg: "pass"},
-		{name: "skipped", tests: []ran{{test: "TestOne", action: "skip", claims: []string{"AA-1/1"}}, two}, pkg: "pass", why: name("TestOne", skippedText)},
-		{name: "skipped before the claim", tests: []ran{{test: "TestOne", action: "skip"}, two}, pkg: "pass", why: name("TestOne", skippedText)},
-		{name: "failed", tests: []ran{{test: "TestOne", action: "fail", claims: []string{"AA-1/1"}}, two}, pkg: "fail", why: name("TestOne", failedText)},
-		{name: "failed before the claim", tests: []ran{{test: "TestOne", action: "fail"}, two}, pkg: "fail", why: name("TestOne", failedText)},
-		{name: "not run", tests: []ran{two}, pkg: "pass", why: name("TestOne", notRunText)},
-		{name: "claim not reached", tests: []ran{pass("TestOne"), two}, pkg: "pass", why: name("TestOne", notRunText)},
-		{name: "another test logged it", tests: []ran{pass("TestOther", "AA-1/1"), two}, pkg: "pass", why: name("TestOne", notRunText)},
-		{name: "a test whose name it begins", tests: []ran{pass("TestOneMore", "AA-1/1"), two}, pkg: "pass", why: name("TestOne", notRunText)},
-		{name: "a test whose name it begins logged it", tests: []ran{pass("TestOne"), pass("TestOneMore", "AA-1/1"), two}, pkg: "pass", why: name("TestOne", notRunText)},
-		{name: "logged another criterion", tests: []ran{pass("TestOne", "AA-2/1"), two}, pkg: "pass", why: name("TestOne", notRunText)},
+		{
+			name:  "passed",
+			tests: []ran{one, two},
+			pkg:   "pass",
+		},
+		{
+			name: "skipped",
+			tests: []ran{{
+				test:   "TestOne",
+				action: "skip",
+				claims: []string{"AA-1/1"},
+			}, two},
+			pkg: "pass",
+			why: name("TestOne", skippedText),
+		},
+		{
+			name: "skipped before the claim",
+			tests: []ran{{
+				test:   "TestOne",
+				action: "skip",
+			}, two},
+			pkg: "pass",
+			why: name("TestOne", skippedText),
+		},
+		{
+			name: "failed",
+			tests: []ran{{
+				test:   "TestOne",
+				action: "fail",
+				claims: []string{"AA-1/1"},
+			}, two},
+			pkg: "fail",
+			why: name("TestOne", failedText),
+		},
+		{
+			name: "failed before the claim",
+			tests: []ran{{
+				test:   "TestOne",
+				action: "fail",
+			}, two},
+			pkg: "fail",
+			why: name("TestOne", failedText),
+		},
+		{
+			name:  "not run",
+			tests: []ran{two},
+			pkg:   "pass",
+			why:   name("TestOne", notRunText),
+		},
+		{
+			name:  "claim not reached",
+			tests: []ran{pass("TestOne"), two},
+			pkg:   "pass",
+			why:   name("TestOne", notRunText),
+		},
+		{
+			name:  "another test logged it",
+			tests: []ran{pass("TestOther", "AA-1/1"), two},
+			pkg:   "pass",
+			why:   name("TestOne", notRunText),
+		},
+		{
+			name:  "a test whose name it begins",
+			tests: []ran{pass("TestOneMore", "AA-1/1"), two},
+			pkg:   "pass",
+			why:   name("TestOne", notRunText),
+		},
+		{
+			name:  "a test whose name it begins logged it",
+			tests: []ran{pass("TestOne"), pass("TestOneMore", "AA-1/1"), two},
+			pkg:   "pass",
+			why:   name("TestOne", notRunText),
+		},
+		{
+			name:  "logged another criterion",
+			tests: []ran{pass("TestOne", "AA-2/1"), two},
+			pkg:   "pass",
+			why:   name("TestOne", notRunText),
+		},
 		{
 			name: "printed the words in another line",
-			tests: []ran{{test: "TestOne", action: "pass", logs: []string{
-				"    p_test.go:3: expected testutil.Covers: AA-1/1\n", "testutil.Covers: AA-1/1\n",
-			}}, two},
-			pkg: "pass", why: name("TestOne", notRunText),
+			tests: []ran{{
+				test:   "TestOne",
+				action: "pass",
+				logs: []string{
+					"    p_test.go:3: expected testutil.Covers: AA-1/1\n", "testutil.Covers: AA-1/1\n",
+				},
+			}, two},
+			pkg: "pass",
+			why: name("TestOne", notRunText),
 		},
-		{name: "not finished", tests: []ran{{test: "TestOne", action: "", claims: []string{"AA-1/1"}}, two}, pkg: "pass", why: name("TestOne", "did not finish")},
-		{name: "the package failed", tests: []ran{one, two}, pkg: "fail", why: name("TestOne", failedText)},
-		{name: "a subtest was skipped", tests: []ran{one, {test: "TestOne/a/b", action: "skip"}, two}, pkg: "pass", why: name("TestOne", skippedText)},
-		{name: "claimed in a subtest", tests: []ran{pass("TestOne"), pass("TestOne/a", "AA-1/1"), two}, pkg: "pass"},
-		{name: "claimed in a subtest beside a skipped one", tests: []ran{pass("TestOne"), pass("TestOne/a", "AA-1/1"), {test: "TestOne/b", action: "skip"}, two}, pkg: "pass"},
-		{name: "the test above a claiming subtest failed", tests: []ran{{test: "TestOne", action: "fail"}, pass("TestOne/a", "AA-1/1"), two}, pkg: "pass", why: name("TestOne", failedText)},
+		{
+			name: "not finished",
+			tests: []ran{{
+				test:   "TestOne",
+				action: "",
+				claims: []string{"AA-1/1"},
+			}, two},
+			pkg: "pass",
+			why: name("TestOne", "did not finish"),
+		},
+		{
+			name:  "the package failed",
+			tests: []ran{one, two},
+			pkg:   "fail",
+			why:   name("TestOne", failedText),
+		},
+		{
+			name: "a subtest was skipped",
+			tests: []ran{one, {
+				test:   "TestOne/a/b",
+				action: "skip",
+			}, two},
+			pkg: "pass",
+			why: name("TestOne", skippedText),
+		},
+		{
+			name:  "claimed in a subtest",
+			tests: []ran{pass("TestOne"), pass("TestOne/a", "AA-1/1"), two},
+			pkg:   "pass",
+		},
+		{
+			name: "claimed in a subtest beside a skipped one",
+			tests: []ran{pass("TestOne"), pass("TestOne/a", "AA-1/1"), {
+				test:   "TestOne/b",
+				action: "skip",
+			}, two},
+			pkg: "pass",
+		},
+		{
+			name: "the test above a claiming subtest failed",
+			tests: []ran{{
+				test:   "TestOne",
+				action: "fail",
+			}, pass("TestOne/a", "AA-1/1"), two},
+			pkg: "pass",
+			why: name("TestOne", failedText),
+		},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -573,26 +699,106 @@ func TestSourceFaults(t *testing.T) {
 	const already = "is declared in this folder already, at "
 	twin := func(clause string) string { return clause + "\n\nfunc TestTwin(t *testing.T) {}\n" }
 	const liveNamedSuffix = " is named as a live test, and its file does not need the live tag"
-	for name, tt := range map[string]struct{ file, content, want string }{
-		"unknown claim":           {"p/a_test.go", testFile("", "TestA", "AA-1/99"), module + "/p.TestA claims AA-1/99, which is not in the documents"},
-		"unknown live claim":      {"p/a_darwin_test.go", testFile("//go:build live\n\n", "TestLiveClaude", "ZZ-1/1"), module + "/p.TestLiveClaude claims ZZ-1/1, which is not in the documents"},
-		"not a literal":           {"p/a_test.go", testdata(t, "not_literal/p/a_test.go"), "p/a_test.go:11: " + literal},
-		"in a helper":             {"p/a_test.go", testdata(t, "in_helper/p/a_test.go"), "p/a_test.go:9: " + literal},
-		"as a value":              {"p/a_test.go", testdata(t, "as_value/p/a_test.go"), "p/a_test.go:9: " + literal},
-		"dot import":              {"p/a_test.go", testdata(t, "dot_import/p/a_test.go"), "p/a_test.go:6: " + dotted},
-		"in package testutil":     {"internal/testutil/a_test.go", "package testutil\n\nfunc TestA(t *testing.T) { Covers(t, \"GATE-7/99\") }\n", "internal/testutil/a_test.go:3: " + inPackage},
-		"exported as a value":     {"internal/testutil/export_test.go", "package testutil\n\nvar Claim = Covers\n", "internal/testutil/export_test.go:3: " + inPackage},
-		"testutil outside a test": {"internal/testutil/wrap.go", "package testutil\n\nimport \"testing\"\n\nfunc Wrap(t *testing.T) { Covers(t, \"GATE-7/99\") }\n", "internal/testutil/wrap.go:5: " + inPackage},
-		"two names of the import": {"p/a_test.go", testdata(t, "two_imports/p/a_test.go"), module + "/p.TestA claims AA-1/98, which is not in the documents\n" + module + "/p.TestA claims AA-1/99, which is not in the documents"},
-		"in parentheses":          {"p/a_test.go", testdata(t, "in_parentheses/p/a_test.go"), "p/a_test.go:9: " + literal},
-		"twin packages":           {"p/a_test.go", twin("package p") + "func TestOne(t *testing.T) {}\n", "p/p_test.go:9: TestOne " + already + "p/a_test.go:4"},
-		"live name":               {"p/a_test.go", "package p\n\nfunc TestLiveEyeballX(t *testing.T) {}\n", "p/a_test.go:3: TestLiveEyeballX" + liveNamedSuffix},
-		"live file":               {"p/a_test.go", "//go:build live\n\npackage p\n\nfunc TestPlain(t *testing.T) {}\n", "p/a_test.go:5: TestPlain is a live test, so its name starts with TestLive and its program"},
-		"unknown evidence":        {evidenceFile, "AA-1/99 open x\n", evidenceFile + ":1: AA-1/99 is not a criterion of the documents"},
-		"no reason":               {evidenceFile, "\nAA-1/1 open\n", evidenceFile + ":2: AA-1/1 needs a date and a result, or open and a reason"},
-		"no date":                 {evidenceFile, "AA-1/1 it worked\n", evidenceFile + ":1: AA-1/1 needs a date and a result, or open and a reason"},
-		"a date alone":            {evidenceFile, "AA-1/1 2026-01-02\n", evidenceFile + ":1: AA-1/1 needs a date and a result, or open and a reason"},
-		"two lines":               {evidenceFile, "AA-1/1 open a\nAA-1/1 open b\n", evidenceFile + ":2: AA-1/1 has a line already"},
+	for name, tt := range map[string]struct {
+		file    string
+		content string
+		want    string
+	}{
+		"unknown claim": {
+			file:    "p/a_test.go",
+			content: testFile("", "TestA", "AA-1/99"),
+			want:    module + "/p.TestA claims AA-1/99, which is not in the documents",
+		},
+		"unknown live claim": {
+			file:    "p/a_darwin_test.go",
+			content: testFile("//go:build live\n\n", "TestLiveClaude", "ZZ-1/1"),
+			want:    module + "/p.TestLiveClaude claims ZZ-1/1, which is not in the documents",
+		},
+		"not a literal": {
+			file:    "p/a_test.go",
+			content: testdata(t, "not_literal/p/a_test.go"),
+			want:    "p/a_test.go:11: " + literal,
+		},
+		"in a helper": {
+			file:    "p/a_test.go",
+			content: testdata(t, "in_helper/p/a_test.go"),
+			want:    "p/a_test.go:9: " + literal,
+		},
+		"as a value": {
+			file:    "p/a_test.go",
+			content: testdata(t, "as_value/p/a_test.go"),
+			want:    "p/a_test.go:9: " + literal,
+		},
+		"dot import": {
+			file:    "p/a_test.go",
+			content: testdata(t, "dot_import/p/a_test.go"),
+			want:    "p/a_test.go:6: " + dotted,
+		},
+		"in package testutil": {
+			file:    "internal/testutil/a_test.go",
+			content: "package testutil\n\nfunc TestA(t *testing.T) { Covers(t, \"GATE-7/99\") }\n",
+			want:    "internal/testutil/a_test.go:3: " + inPackage,
+		},
+		"exported as a value": {
+			file:    "internal/testutil/export_test.go",
+			content: "package testutil\n\nvar Claim = Covers\n",
+			want:    "internal/testutil/export_test.go:3: " + inPackage,
+		},
+		"testutil outside a test": {
+			file:    "internal/testutil/wrap.go",
+			content: "package testutil\n\nimport \"testing\"\n\nfunc Wrap(t *testing.T) { Covers(t, \"GATE-7/99\") }\n",
+			want:    "internal/testutil/wrap.go:5: " + inPackage,
+		},
+		"two names of the import": {
+			file:    "p/a_test.go",
+			content: testdata(t, "two_imports/p/a_test.go"),
+			want:    module + "/p.TestA claims AA-1/98, which is not in the documents\n" + module + "/p.TestA claims AA-1/99, which is not in the documents",
+		},
+		"in parentheses": {
+			file:    "p/a_test.go",
+			content: testdata(t, "in_parentheses/p/a_test.go"),
+			want:    "p/a_test.go:9: " + literal,
+		},
+		"twin packages": {
+			file:    "p/a_test.go",
+			content: twin("package p") + "func TestOne(t *testing.T) {}\n",
+			want:    "p/p_test.go:9: TestOne " + already + "p/a_test.go:4",
+		},
+		"live name": {
+			file:    "p/a_test.go",
+			content: "package p\n\nfunc TestLiveEyeballX(t *testing.T) {}\n",
+			want:    "p/a_test.go:3: TestLiveEyeballX" + liveNamedSuffix,
+		},
+		"live file": {
+			file:    "p/a_test.go",
+			content: "//go:build live\n\npackage p\n\nfunc TestPlain(t *testing.T) {}\n",
+			want:    "p/a_test.go:5: TestPlain is a live test, so its name starts with TestLive and its program",
+		},
+		"unknown evidence": {
+			file:    evidenceFile,
+			content: "AA-1/99 open x\n",
+			want:    evidenceFile + ":1: AA-1/99 is not a criterion of the documents",
+		},
+		"no reason": {
+			file:    evidenceFile,
+			content: "\nAA-1/1 open\n",
+			want:    evidenceFile + ":2: AA-1/1 needs a date and a result, or open and a reason",
+		},
+		"no date": {
+			file:    evidenceFile,
+			content: "AA-1/1 it worked\n",
+			want:    evidenceFile + ":1: AA-1/1 needs a date and a result, or open and a reason",
+		},
+		"a date alone": {
+			file:    evidenceFile,
+			content: "AA-1/1 2026-01-02\n",
+			want:    evidenceFile + ":1: AA-1/1 needs a date and a result, or open and a reason",
+		},
+		"two lines": {
+			file:    evidenceFile,
+			content: "AA-1/1 open a\nAA-1/1 open b\n",
+			want:    evidenceFile + ":2: AA-1/1 has a line already",
+		},
 	} {
 		t.Run(name, func(t *testing.T) {
 			t.Parallel()
@@ -604,10 +810,22 @@ func TestSourceFaults(t *testing.T) {
 	}
 	// Each pair is refused: an external test package, a build tag and two
 	// platforms.
-	for name, second := range map[string]struct{ file, clause string }{
-		"external package": {"p/b_test.go", "package p_test"},
-		"build tag":        {"p/b_test.go", "//go:build !race\n\npackage p"},
-		"platform":         {"p/a_darwin_test.go", "package p"},
+	for name, second := range map[string]struct {
+		file   string
+		clause string
+	}{
+		"external package": {
+			file:   "p/b_test.go",
+			clause: "package p_test",
+		},
+		"build tag": {
+			file:   "p/b_test.go",
+			clause: "//go:build !race\n\npackage p",
+		},
+		"platform": {
+			file:   "p/a_darwin_test.go",
+			clause: "package p",
+		},
 	} {
 		t.Run("twins: "+name, func(t *testing.T) {
 			t.Parallel()

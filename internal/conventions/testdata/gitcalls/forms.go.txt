@@ -1,0 +1,20 @@
+//go:build live
+
+package engine
+
+var a = append(args, "-c", "git status")
+var b = []string{"-c", "/usr/bin/git status"}
+var c = []string{"-c", "cd x && git add ."}
+var d = []string{"-c", "GIT_DIR=x git add ."}
+var e = run("sh", "-c", status)
+var f = proc.Cmd{Path: tool}
+var g = exec.Command(tool, "status")
+var h = []string{status}
+var i = []string{"-c", "true\ngit add " + name}
+var j = []string{"-lc", "if git diff; then true; fi"}
+var k = []string{"-xec", "true; then git add ."}
+var l = []string{"-c", "while true; do git gc; done"}
+var m = []string{"-c", "exec /usr/bin/git gc"}
+var n = []string{"-c", "! git diff"}
+var o = []string{"-c", "{ git gc; }"}
+var p = []string{"-c", "if ! X=1 git diff; then true; fi"}

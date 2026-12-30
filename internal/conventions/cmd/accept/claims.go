@@ -25,7 +25,8 @@ const evidenceFile = "internal/conventions/evidence.txt"
 type claim struct {
 	criterion string
 	// pkg is the import path, and test the test function that holds the call.
-	pkg, test string
+	pkg  string
+	test string
 }
 
 // line is one line of the evidence file.

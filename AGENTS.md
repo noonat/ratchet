@@ -35,6 +35,8 @@ uses "task" for the unit an agent works.
 ## Rules that fit on one line
 
 - Write every requirement in new words. Quote no earlier tool's code, identifiers or text.
+- When a review introduces a convention, update the convention tests where practical and verify that they catch a violation (ENG-16).
+- Use `map[K]struct{}` for membership sets. Use `map[K]bool` when both values carry meaning, such as when an entry set to `false` differs from a missing entry.
 - Cite the measurement, not the file path: paths outside this repository break.
 - A rejected alternative is the only form a past failure takes in these documents.
 - Read only this repository, its plan folder, Boss, Eyeball and public sources. An uncommitted `.claude/settings.local.json` denies the rest on this machine.

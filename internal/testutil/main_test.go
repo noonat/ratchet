@@ -291,6 +291,7 @@ func TestMainSetsUpThePackage(t *testing.T) {
 func TestMainClearsTheGateSlot(t *testing.T) {
 	testutil.Slow(t)
 	t.Parallel()
+	testutil.Covers(t, "GATE-10/5")
 
 	u := newUser(t)
 	u.env["RATCHET_GATE_SLOT"] = "1"

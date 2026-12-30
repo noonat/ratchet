@@ -1,0 +1,6 @@
+{"version": 1, "workspace": {
+"repos": {
+"app": "mono/services/app",
+"tree": "tree",
+"sub": "mono/vendor/lib",
+"gone": "mono/gone"}}}

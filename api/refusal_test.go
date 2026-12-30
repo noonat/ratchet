@@ -27,10 +27,15 @@ func TestErrorDocumentJSON(t *testing.T) {
 				Code:    "open-todos",
 				Message: "m",
 				Fix:     []string{"one", "two"},
-				Items:   []api.Item{{ID: "i", Title: "t", Path: "p", Count: &zero}, {}},
-				Path:    "plan.md",
-				Line:    12,
-				Change:  "c",
+				Items: []api.Item{{
+					ID:    "i",
+					Title: "t",
+					Path:  "p",
+					Count: &zero,
+				}, {}},
+				Path:   "plan.md",
+				Line:   12,
+				Change: "c",
 			},
 			want: `{"error":{"code":"open-todos","message":"m","fix":["one","two"],` +
 				`"items":[{"id":"i","title":"t","path":"p","count":0},{}],` +
