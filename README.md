@@ -12,7 +12,7 @@ own machine.
 ## Status
 
 Ratchet is unfinished. It supports working plans in a supervised session.
-Unattended runs are in development. No license has been chosen.
+Unattended runs are in development.
 
 Build and install the command with Go 1.26 using `go install .`. In an empty
 working directory, create a workspace and a plan:
@@ -65,3 +65,14 @@ Only git 2.56.1 has been run, and only on Linux.
 | `make accept`     | Fails until each acceptance criterion has a passing test or a line in `evidence.txt`, and lists the open ones |
 | `make check-live` | Runs the tests that need an installed program or a paid service                                               |
 | `make install`    | Installs `ratchet` with `go install`                                                                          |
+
+## License
+
+Ratchet is licensed under the GNU Affero General Public License, version 3 or
+later. See [LICENSE](LICENSE).
+
+## Repository
+
+The GitHub repository is a public mirror of `master`. Development happens in
+a private repository, and merged changes appear on GitHub after they
+land there.
